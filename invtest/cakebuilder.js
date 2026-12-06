@@ -1400,7 +1400,8 @@
         submitting = true;
         els.layout.value = layoutJson();
         els.submit.disabled = true;
-        els.submit.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Sending to the kitchen...';
+        els.submit.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>'
+            + (data.kiosk ? 'Adding to your order...' : 'Sending to the kitchen...');
         if (reduceMotion) {
             form.submit();
         } else {

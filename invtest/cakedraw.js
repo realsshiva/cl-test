@@ -874,7 +874,7 @@ window.CakeDraw = (() => {
 
     // ---------- Rendered cake (Blender images) ----------
     // assets/cake-renders holds one see-through image per cake part, made by
-    // blender_cake_kit/render_builder_assets.py. Parts that take the customer's colours were
+    // _dev-only/blender_cake_kit/render_builder_assets.py. Parts that take the customer's colours were
     // rendered white and are tinted here with an SVG multiply filter; the message is live text.
     let RENDERS = null;
     const TOP_ITEMS = ['flowers', 'macarons', 'candles', 'strawberries', 'cherries']; // back to front

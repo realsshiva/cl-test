@@ -1,0 +1,28 @@
+/* fonts.css: the CakeLab brand fonts, served from /cl-test/assets/fonts (no internet needed).
+   Inter  - body text and UI (variable font: every weight from 100 to 900).
+   Baloo  - display face of the CakeLab logotype; used for page titles, the brand name and kiosk headings.
+   Loaded on every page by /cl-test/assets/brand_head.php. */
+
+@font-face {
+    font-family: "Inter";
+    src: url("../fonts/inter/Inter-VariableFont_opsz,wght.ttf") format("truetype");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Inter";
+    src: url("../fonts/inter/Inter-Italic-VariableFont_opsz,wght.ttf") format("truetype");
+    font-weight: 100 900;
+    font-style: italic;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: "Baloo";
+    src: url("../fonts/baloo/Baloo-Regular.ttf") format("truetype");
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}

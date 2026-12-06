@@ -92,7 +92,7 @@ function cakePipingStyles(): array
 
 // Patterns around the sides of the cake, chosen per tier: key => [label, short description].
 // Drawn in the side design color (default: the piping & trim color). Same keys as SIDE_DESIGNS in
-// blender_cake_kit/cake_builder_blender.py, which models them.
+// _dev-only/blender_cake_kit/cake_builder_blender.py, which models them.
 function cakeSideDesigns(): array
 {
     return [
@@ -239,7 +239,7 @@ function cakeSidesText(array $sides): string
     return 'Bottom tier: ' . $names[0] . ' · Top tier: ' . $names[1];
 }
 
-// The pre-rendered Blender image layers (made by blender_cake_kit/render_builder_assets.py),
+// The pre-rendered Blender image layers (made by _dev-only/blender_cake_kit/render_builder_assets.py),
 // or null when they haven't been made; the pages then fall back to the drawn SVG cake.
 function cakeRenders(): ?array
 {

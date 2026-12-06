@@ -1087,3 +1087,104 @@
     border-color: var(--bs-danger);
     background: var(--bs-danger);
 }
+
+/* ---------- Kiosk mode (cakebuilder.php?kiosk=1) ----------
+   Full screen for customers: no staff sidebar, a kiosk header in the kiosk's red-orange brand colors,
+   and bigger touch targets. Staff mode is not affected (everything is scoped to body.cb-kiosk). */
+body.cb-kiosk {
+    background: #fff6f1 !important;
+}
+body.cb-kiosk .app-main {
+    margin-left: 0;
+    min-height: calc(100vh - 4.75rem);
+}
+body.cb-kiosk .container-fluid {
+    max-width: 92rem;
+    margin: 0 auto;
+}
+.cb-kiosk-bar {
+    position: sticky;
+    top: 0;
+    z-index: 1030;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 4.75rem;
+    padding: 0.6rem clamp(0.75rem, 2vw, 1.5rem);
+    background: linear-gradient(90deg, #ff3131 0%, #ff914d 100%);
+    color: #fff;
+    box-shadow: 0 0.35rem 1.25rem rgb(112 24 24 / 22%);
+}
+.cb-kiosk-title {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-width: 0;
+    font-size: clamp(1.05rem, 2.2vw, 1.4rem);
+    font-weight: 800;
+    white-space: nowrap;
+}
+.cb-kiosk-title img {
+    height: 2.6rem;
+    width: auto;
+}
+.cb-kiosk-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+.cb-kiosk-back,
+.cb-kiosk-cart {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 3rem;
+    padding: 0.5rem 1.1rem;
+    border-radius: 999px;
+    background: #fff;
+    color: #d92323;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.cb-kiosk-back:hover,
+.cb-kiosk-cart:hover {
+    color: #a51d1d;
+    box-shadow: 0 0.35rem 1rem rgb(112 24 24 / 25%);
+}
+.cb-kiosk-back:focus-visible,
+.cb-kiosk-cart:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 3px;
+}
+.cb-kiosk-cart-count {
+    min-width: 1.6rem;
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    background: #d92323;
+    color: #fff;
+    font-size: 0.9rem;
+    text-align: center;
+}
+body.cb-kiosk .cb-kiosk-bar .cb-btn-surprise {
+    min-height: 3rem;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 18%);
+    border: 2px solid #fff;
+    color: #fff;
+    font-weight: 700;
+}
+/* Bigger touch targets for the step navigation on a kiosk screen. */
+body.cb-kiosk .cb-nav .btn {
+    min-height: 3.25rem;
+    padding-inline: 1.5rem;
+    font-size: 1.1rem;
+}
+@media (max-width: 767.98px) {
+    .cb-kiosk-title span,
+    .cb-kiosk-back span,
+    .cb-kiosk-cart span:not(.cb-kiosk-cart-count) {
+        display: none;
+    }
+}

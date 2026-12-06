@@ -1,6 +1,6 @@
 <?php
 // Downloads a saved custom cake as an order file for the Blender Cake Kit
-// (blender_cake_kit/cake_builder_blender.py), so the exact design can be rendered in 3D:
+// (_dev-only/blender_cake_kit/cake_builder_blender.py), so the exact design can be rendered in 3D:
 //   blender -b -P cake_builder_blender.py -- cake-order-15.json
 // Open: cake_order.php?id=<production batch id>   (the "Blender order file" button in the production queue)
 require_once __DIR__ . '/db.php';
