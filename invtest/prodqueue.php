@@ -307,6 +307,7 @@ $messages = [
 	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
 	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 	<link rel="stylesheet" href="/cl-test/invtest/nav.css">
+	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
 	<style>
 		.cake-preview { border-radius: 1rem; background: radial-gradient(120% 90% at 50% 0%, #fff1f4, #fdf6e9 55%, #eaf7f0); max-width: 340px; }
 		[data-bs-theme="dark"] .cake-preview { background: radial-gradient(120% 90% at 50% 0%, #3a2730, #2f2a22 55%, #1f302a); }

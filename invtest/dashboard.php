@@ -134,6 +134,7 @@ $rawCounts = [
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="/cl-test/invtest/nav.css">
+    <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
     <style>
         /* Expandable raw-ingredient cards (native <details>, no JS needed) */
         .metric-card > summary { cursor: pointer; list-style: none; }
@@ -157,14 +158,14 @@ $rawCounts = [
 
             <section class="mb-4" aria-labelledby="raw-ingredients-heading">
                 <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
-                    <h2 class="h5 mb-0" id="raw-ingredients-heading">Raw Ingredients</h2>
+                    <h2 class="h5 mb-0 d-flex align-items-center gap-2" id="raw-ingredients-heading"><span class="section-icon"><img src="/cl-test/assets/icons/dashboard-tinted/rawIngIcon.svg" alt=""></span>Raw Ingredients</h2>
                 </div>
                 <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3 align-items-start">
                     <?php
                     $rawCards = [
-                        ['key' => 'low', 'label' => 'Low Stock Ingredients', 'icon' => 'bi-exclamation-triangle', 'tone' => 'warning'],
-                        ['key' => 'out', 'label' => 'Out of Stock Ingredients', 'icon' => 'bi-x-octagon', 'tone' => 'danger'],
-                        ['key' => 'expiring', 'label' => 'Expiring Soon Ingredients', 'icon' => 'bi-hourglass-split', 'tone' => 'info'],
+                        ['key' => 'low', 'label' => 'Low Stock Ingredients', 'icon' => 'lowStockIcon', 'tone' => 'warning'],
+                        ['key' => 'out', 'label' => 'Out of Stock Ingredients', 'icon' => 'outofStockIcon', 'tone' => 'danger'],
+                        ['key' => 'expiring', 'label' => 'Expiring Soon Ingredients', 'icon' => 'expiringIngStockIcon', 'tone' => 'info'],
                     ];
                     foreach ($rawCards as $card):
                         $key = $card['key'];
@@ -173,7 +174,7 @@ $rawCounts = [
                             <details class="metric-card card border-0 shadow-sm">
                                 <summary class="card-body d-flex align-items-center gap-3">
                                     <span class="icon-tile bg-<?php echo $card['tone']; ?>-subtle text-<?php echo $card['tone']; ?>-emphasis">
-                                        <i class="bi <?php echo $card['icon']; ?>"></i>
+                                        <img src="/cl-test/assets/icons/dashboard-tinted/<?php echo $card['icon']; ?>.svg" alt="">
                                     </span>
                                     <span class="flex-grow-1 min-w-0">
                                         <span class="stat-label d-block"><?php echo e($card['label']); ?></span>
@@ -205,7 +206,7 @@ $rawCounts = [
 
             <section class="mb-4" aria-labelledby="finished-goods-heading">
                 <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
-                    <h2 class="h5 mb-0" id="finished-goods-heading">Finished Goods</h2>
+                    <h2 class="h5 mb-0 d-flex align-items-center gap-2" id="finished-goods-heading"><span class="section-icon"><img src="/cl-test/assets/icons/dashboard-tinted/finishedGIcon.svg" alt=""></span>Finished Goods</h2>
                     <a class="btn btn-outline-secondary btn-sm" href="/cl-test/invtest/finishg.php" aria-label="Open Finished Goods page">
                         View <i class="bi bi-arrow-right ms-1"></i>
                     </a>
@@ -214,7 +215,7 @@ $rawCounts = [
                     <div class="col">
                         <div class="card border-0 shadow-sm h-100">
                             <div class="card-body d-flex align-items-center gap-3">
-                                <span class="icon-tile bg-primary-subtle text-primary-emphasis"><i class="bi bi-box-seam"></i></span>
+                                <span class="icon-tile bg-primary-subtle text-primary-emphasis"><img src="/cl-test/assets/icons/dashboard-tinted/storedIcon.svg" alt=""></span>
                                 <div>
                                     <div class="stat-label">Stored</div>
                                     <div class="stat-value"><?php echo (int)$finishedGoods['stored']; ?></div>
@@ -225,7 +226,7 @@ $rawCounts = [
                     <div class="col">
                         <div class="card border-0 shadow-sm h-100">
                             <div class="card-body d-flex align-items-center gap-3">
-                                <span class="icon-tile bg-success-subtle text-success-emphasis"><i class="bi bi-truck"></i></span>
+                                <span class="icon-tile bg-success-subtle text-success-emphasis"><img src="/cl-test/assets/icons/dashboard-tinted/dispatchIcon.svg" alt=""></span>
                                 <div>
                                     <div class="stat-label">Dispatched</div>
                                     <div class="stat-value">0</div>
@@ -236,7 +237,7 @@ $rawCounts = [
                     <div class="col">
                         <div class="card border-0 shadow-sm h-100">
                             <div class="card-body d-flex align-items-center gap-3">
-                                <span class="icon-tile bg-warning-subtle text-warning-emphasis"><i class="bi bi-hourglass-split"></i></span>
+                                <span class="icon-tile bg-warning-subtle text-warning-emphasis"><img src="/cl-test/assets/icons/dashboard-tinted/expiringFGIcon.svg" alt=""></span>
                                 <div>
                                     <div class="stat-label">Expiring</div>
                                     <div class="stat-value"><?php echo (int)$finishedGoods['expiring']; ?></div>
@@ -249,7 +250,7 @@ $rawCounts = [
 
             <section class="mb-4" aria-labelledby="production-heading">
                 <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
-                    <h2 class="h5 mb-0" id="production-heading">Production</h2>
+                    <h2 class="h5 mb-0 d-flex align-items-center gap-2" id="production-heading"><span class="section-icon"><img src="/cl-test/assets/icons/dashboard-tinted/productionIcon.svg" alt=""></span>Production</h2>
                     <a class="btn btn-outline-secondary btn-sm" href="/cl-test/invtest/prodqueue.php" aria-label="Open Production Queue page">
                         View <i class="bi bi-arrow-right ms-1"></i>
                     </a>
@@ -258,7 +259,7 @@ $rawCounts = [
                     <div class="col">
                         <div class="card border-0 shadow-sm h-100">
                             <div class="card-body d-flex align-items-center gap-3">
-                                <span class="icon-tile bg-secondary-subtle text-secondary-emphasis"><i class="bi bi-list-check"></i></span>
+                                <span class="icon-tile bg-secondary-subtle text-secondary-emphasis"><img src="/cl-test/assets/icons/dashboard-tinted/pendingIcon.svg" alt=""></span>
                                 <div>
                                     <div class="stat-label">Pending</div>
                                     <div class="stat-value"><?php echo (int)$pending['pending']; ?></div>
@@ -269,7 +270,7 @@ $rawCounts = [
                     <div class="col">
                         <div class="card border-0 shadow-sm h-100">
                             <div class="card-body d-flex align-items-center gap-3">
-                                <span class="icon-tile bg-success-subtle text-success-emphasis"><i class="bi bi-check-circle"></i></span>
+                                <span class="icon-tile bg-success-subtle text-success-emphasis"><img src="/cl-test/assets/icons/dashboard-tinted/successIcon.svg" alt=""></span>
                                 <div>
                                     <div class="stat-label">Success Today</div>
                                     <div class="stat-value"><?php echo (int)$production['success']; ?></div>
@@ -280,7 +281,7 @@ $rawCounts = [
                     <div class="col">
                         <div class="card border-0 shadow-sm h-100">
                             <div class="card-body d-flex align-items-center gap-3">
-                                <span class="icon-tile bg-danger-subtle text-danger-emphasis"><i class="bi bi-x-circle"></i></span>
+                                <span class="icon-tile bg-danger-subtle text-danger-emphasis"><img src="/cl-test/assets/icons/dashboard-tinted/errorIcon.svg" alt=""></span>
                                 <div>
                                     <div class="stat-label">Error Today</div>
                                     <div class="stat-value"><?php echo (int)$production['errors']; ?></div>

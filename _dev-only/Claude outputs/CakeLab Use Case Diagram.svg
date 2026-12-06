@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1720" height="1400" viewBox="0 0 1720 1400" font-family="Helvetica, Arial, sans-serif" xmlns:c2pa="http://c2pa.org/manifest">
+<defs><marker id="open" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="11" markerHeight="11" orient="auto"><path d="M1,1 L11,6 L1,11" fill="none" stroke="#555" stroke-width="1.4"/></marker><marker id="tri" viewBox="0 0 16 16" refX="15" refY="8" markerWidth="16" markerHeight="16" orient="auto"><path d="M1,1 L15,8 L1,15 Z" fill="#fff" stroke="#222" stroke-width="1.4"/></marker></defs>
+<rect width="1720" height="1400" fill="#fff"/>
+<text x="860.0" y="36" font-size="20" font-weight="bold" text-anchor="middle">CakeLab — Use Case Diagram</text>
+<rect x="200" y="70" width="1320" height="1240" rx="14" fill="none" stroke="#222" stroke-width="2"/>
+<text x="860.0" y="94" font-size="16" font-weight="bold" text-anchor="middle">CakeLab System</text>
+<rect x="220" y="100" width="640" height="170" rx="12" fill="#FDECF2" stroke="#C97A98" stroke-width="1.5"/>
+<text x="540.0" y="122" font-size="15" font-weight="bold" text-anchor="middle" fill="#333">Cake Builder</text>
+<rect x="220" y="290" width="640" height="1000" rx="12" fill="#FFF7E8" stroke="#C9A25A" stroke-width="1.5"/>
+<text x="540.0" y="312" font-size="15" font-weight="bold" text-anchor="middle" fill="#333">Bakery Inventory Manager</text>
+<rect x="860" y="100" width="640" height="900" rx="12" fill="#EAF6EE" stroke="#6AAE7E" stroke-width="1.5"/>
+<text x="1180.0" y="122" font-size="15" font-weight="bold" text-anchor="middle" fill="#333">Point of Sale</text>
+<rect x="860" y="1020" width="640" height="270" rx="12" fill="#EAF1FB" stroke="#6F93C7" stroke-width="1.5"/>
+<text x="1180.0" y="1042" font-size="15" font-weight="bold" text-anchor="middle" fill="#333">Sales Management</text>
+<ellipse cx="388.3" cy="165" rx="133.3" ry="30.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="388.3" y="154.5" font-size="12.5" text-anchor="middle">Design Custom Cake</text>
+<text x="388.3" y="169.5" font-size="12.5" text-anchor="middle">(shape, size, finish, colors,</text>
+<text x="388.3" y="184.5" font-size="12.5" text-anchor="middle">toppings, message)</text>
+<ellipse cx="700" cy="165" rx="96.3" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="700" y="169.5" font-size="12.5" text-anchor="middle">Preview Cake Design</text>
+<ellipse cx="369.8" cy="238" rx="114.8" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="369.8" y="242.5" font-size="12.5" text-anchor="middle">Submit Custom Cake Order</text>
+<ellipse cx="366.1" cy="345" rx="111.1" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="366.1" y="349.5" font-size="12.5" text-anchor="middle">Create Production Batch</text>
+<ellipse cx="369.8" cy="418" rx="114.8" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="369.8" y="422.5" font-size="12.5" text-anchor="middle">Process Production Queue</text>
+<ellipse cx="373.5" cy="491" rx="118.5" ry="22.5" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="373.5" y="488.0" font-size="12.5" text-anchor="middle">Log Production Output</text>
+<text x="373.5" y="503.0" font-size="12.5" text-anchor="middle">(success / error, expiry)</text>
+<ellipse cx="369.8" cy="564" rx="114.8" ry="22.5" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="369.8" y="561.0" font-size="12.5" text-anchor="middle">Generate Cake Order File</text>
+<text x="369.8" y="576.0" font-size="12.5" text-anchor="middle">(3D render)</text>
+<ellipse cx="358.7" cy="637" rx="103.7" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="358.7" y="641.5" font-size="12.5" text-anchor="middle">Manage Finished Goods</text>
+<ellipse cx="366.1" cy="710" rx="111.1" ry="22.5" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="366.1" y="707.0" font-size="12.5" text-anchor="middle">Dispatch Finished Goods</text>
+<text x="366.1" y="722.0" font-size="12.5" text-anchor="middle">to Counter</text>
+<ellipse cx="388.3" cy="783" rx="133.3" ry="22.5" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="388.3" y="780.0" font-size="12.5" text-anchor="middle">Record Waste</text>
+<text x="388.3" y="795.0" font-size="12.5" text-anchor="middle">(ingredients, batches, goods)</text>
+<ellipse cx="347.6" cy="856" rx="92.6" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="347.6" y="860.5" font-size="12.5" text-anchor="middle">View Stock History</text>
+<ellipse cx="384.6" cy="929" rx="129.6" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="384.6" y="933.5" font-size="12.5" text-anchor="middle">Manage Ingredient Categories</text>
+<ellipse cx="388.3" cy="1002" rx="133.3" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="388.3" y="1006.5" font-size="12.5" text-anchor="middle">Manage Ingredient Master List</text>
+<ellipse cx="384.6" cy="1075" rx="129.6" ry="22.5" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="384.6" y="1072.0" font-size="12.5" text-anchor="middle">Receive Ingredient Stock</text>
+<text x="384.6" y="1087.0" font-size="12.5" text-anchor="middle">(batch, brand, cost, expiry)</text>
+<ellipse cx="377.2" cy="1148" rx="122.2" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="377.2" y="1152.5" font-size="12.5" text-anchor="middle">Monitor Low Stock &amp; Expiry</text>
+<ellipse cx="373.5" cy="1221" rx="118.5" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="373.5" y="1225.5" font-size="12.5" text-anchor="middle">Manage Recipes &amp; Variants</text>
+<ellipse cx="700" cy="418" rx="92.6" ry="22.5" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="700" y="415.0" font-size="12.5" text-anchor="middle">Deduct Ingredients</text>
+<text x="700" y="430.0" font-size="12.5" text-anchor="middle">from Stock</text>
+<ellipse cx="700" cy="1161" rx="118.5" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="700" y="1165.5" font-size="12.5" text-anchor="middle">Define Recipe Ingredients</text>
+<ellipse cx="700" cy="1246" rx="96.3" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="700" y="1250.5" font-size="12.5" text-anchor="middle">Compute Recipe Cost</text>
+<ellipse cx="1365.0" cy="230" rx="100.0" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1365.0" y="234.5" font-size="12.5" text-anchor="middle">Process Counter Sale</text>
+<ellipse cx="1020" cy="150" rx="96.3" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1020" y="154.5" font-size="12.5" text-anchor="middle">Select Payment Mode</text>
+<ellipse cx="1020" cy="210" rx="111.1" ry="22.5" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1020" y="207.0" font-size="12.5" text-anchor="middle">Deduct Product Stock</text>
+<text x="1020" y="222.0" font-size="12.5" text-anchor="middle">(earliest expiry first)</text>
+<ellipse cx="1020" cy="275" rx="100.0" ry="22.5" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1020" y="272.0" font-size="12.5" text-anchor="middle">Apply Senior Citizen</text>
+<text x="1020" y="287.0" font-size="12.5" text-anchor="middle">Discount</text>
+<ellipse cx="1020" cy="335" rx="74.1" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1020" y="339.5" font-size="12.5" text-anchor="middle">Print Receipt</text>
+<ellipse cx="1405.7" cy="430" rx="59.3" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1405.7" y="434.5" font-size="12.5" text-anchor="middle">Void Sale</text>
+<ellipse cx="1020" cy="430" rx="92.6" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1020" y="434.5" font-size="12.5" text-anchor="middle">Record Void Reason</text>
+<ellipse cx="1365.0" cy="515" rx="100.0" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1365.0" y="519.5" font-size="12.5" text-anchor="middle">Record Product Waste</text>
+<ellipse cx="1346.5" cy="600" rx="118.5" ry="22.5" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1346.5" y="597.0" font-size="12.5" text-anchor="middle">Receive Incoming Dispatch</text>
+<text x="1346.5" y="612.0" font-size="12.5" text-anchor="middle">(accept / cancel)</text>
+<ellipse cx="1342.8" cy="700" rx="122.2" ry="30.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1342.8" y="689.5" font-size="12.5" text-anchor="middle">View POS Records</text>
+<text x="1342.8" y="704.5" font-size="12.5" text-anchor="middle">(transactions, dispatches,</text>
+<text x="1342.8" y="719.5" font-size="12.5" text-anchor="middle">voids, waste)</text>
+<ellipse cx="1335.4" cy="860" rx="129.6" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1335.4" y="864.5" font-size="12.5" text-anchor="middle">Manage Products &amp; Categories</text>
+<ellipse cx="1346.5" cy="935" rx="118.5" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2" stroke-dasharray="5 4"/>
+<text x="1346.5" y="939.5" font-size="12.5" text-anchor="middle">Manage Accounts (planned)</text>
+<ellipse cx="1365.0" cy="1080" rx="100.0" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1365.0" y="1084.5" font-size="12.5" text-anchor="middle">View Sales Dashboard</text>
+<ellipse cx="1361.3" cy="1150" rx="103.7" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1361.3" y="1154.5" font-size="12.5" text-anchor="middle">Generate Sales Report</text>
+<ellipse cx="1350.2" cy="1220" rx="114.8" ry="15.0" fill="#fff" stroke="#333" stroke-width="1.2"/>
+<text x="1350.2" y="1224.5" font-size="12.5" text-anchor="middle">View Transaction History</text>
+<line x1="521.6" y1="165.0" x2="603.7" y2="165.0" stroke="#555" stroke-width="1.1" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="562.7" y="160.0" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">«include»</text>
+<line x1="369.3" y1="253.0" x2="366.6" y2="330.0" stroke="#555" stroke-width="1.1" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="367.9" y="286.5" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">«include»</text>
+<line x1="484.6" y1="418.0" x2="607.4" y2="418.0" stroke="#555" stroke-width="1.1" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="546.0" y="413.0" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">«include»</text>
+<line x1="440.7" y1="1208.6" x2="632.8" y2="1173.4" stroke="#555" stroke-width="1.1" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="536.8" y="1186.0" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">«include»</text>
+<line x1="700.0" y1="1176.0" x2="700.0" y2="1231.0" stroke="#555" stroke-width="1.1" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="700.0" y="1198.5" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">«include»</text>
+<line x1="1310.7" y1="217.4" x2="1073.7" y2="162.5" stroke="#555" stroke-width="1.1" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="1192.2" y="184.9" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">«include»</text>
+<line x1="1271.7" y1="224.6" x2="1126.8" y2="216.2" stroke="#555" stroke-width="1.1" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="1199.3" y="215.4" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">«include»</text>
+<line x1="1106.5" y1="263.7" x2="1289.5" y2="239.8" stroke="#555" stroke-width="1.1" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="1198.0" y="246.8" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">«extend»</text>
+<line x1="1061.0" y1="322.5" x2="1320.8" y2="243.5" stroke="#555" stroke-width="1.1" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="1190.9" y="278.0" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">«extend»</text>
+<line x1="1346.4" y1="430.0" x2="1112.6" y2="430.0" stroke="#555" stroke-width="1.1" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="1229.5" y="425.0" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">«include»</text>
+<line x1="1372.2" y1="500.0" x2="1398.6" y2="444.9" stroke="#555" stroke-width="1.1" stroke-dasharray="6 4" marker-end="url(#open)"/>
+<text x="1385.4" y="467.5" font-size="10.5" fill="#555" text-anchor="middle" font-style="italic">«extend»</text>
+<g stroke="#222" stroke-width="2.2" fill="none"><circle cx="95" cy="152" r="11"/><line x1="95" y1="163" x2="95" y2="195"/><line x1="77" y1="176" x2="113" y2="176"/><line x1="95" y1="195" x2="80" y2="220"/><line x1="95" y1="195" x2="110" y2="220"/></g>
+<text x="95" y="238" font-size="13.5" font-weight="bold" text-anchor="middle">Customer</text>
+<g stroke="#222" stroke-width="2.2" fill="none"><circle cx="95" cy="742" r="11"/><line x1="95" y1="753" x2="95" y2="785"/><line x1="77" y1="766" x2="113" y2="766"/><line x1="95" y1="785" x2="80" y2="810"/><line x1="95" y1="785" x2="110" y2="810"/></g>
+<text x="95" y="828" font-size="13.5" font-weight="bold" text-anchor="middle">Baker /</text>
+<text x="95" y="843" font-size="13.5" font-weight="bold" text-anchor="middle">Kitchen Staff</text>
+<g stroke="#222" stroke-width="2.2" fill="none"><circle cx="1625" cy="402" r="11"/><line x1="1625" y1="413" x2="1625" y2="445"/><line x1="1607" y1="426" x2="1643" y2="426"/><line x1="1625" y1="445" x2="1610" y2="470"/><line x1="1625" y1="445" x2="1640" y2="470"/></g>
+<text x="1625" y="488" font-size="13.5" font-weight="bold" text-anchor="middle">Cashier</text>
+<g stroke="#222" stroke-width="2.2" fill="none"><circle cx="1625" cy="1002" r="11"/><line x1="1625" y1="1013" x2="1625" y2="1045"/><line x1="1607" y1="1026" x2="1643" y2="1026"/><line x1="1625" y1="1045" x2="1610" y2="1070"/><line x1="1625" y1="1045" x2="1640" y2="1070"/></g>
+<text x="1625" y="1088" font-size="13.5" font-weight="bold" text-anchor="middle">Owner /</text>
+<text x="1625" y="1103" font-size="13.5" font-weight="bold" text-anchor="middle">Manager</text>
+<line x1="117" y1="176" x2="255.0" y2="165.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="176" x2="255.0" y2="238.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="345.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="418.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="491.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="564.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="637.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="710.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="783.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="856.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="929.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="1002.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="1075.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="1148.0" stroke="#444" stroke-width="1"/>
+<line x1="117" y1="766" x2="255.0" y2="1221.0" stroke="#444" stroke-width="1"/>
+<line x1="1603" y1="426" x2="1465.0" y2="230.0" stroke="#444" stroke-width="1"/>
+<line x1="1603" y1="426" x2="1465.0" y2="430.0" stroke="#444" stroke-width="1"/>
+<line x1="1603" y1="426" x2="1465.0" y2="515.0" stroke="#444" stroke-width="1"/>
+<line x1="1603" y1="426" x2="1465.0" y2="600.0" stroke="#444" stroke-width="1"/>
+<line x1="1603" y1="426" x2="1465.0" y2="700.0" stroke="#444" stroke-width="1"/>
+<line x1="1603" y1="1026" x2="1465.0" y2="860.0" stroke="#444" stroke-width="1"/>
+<line x1="1603" y1="1026" x2="1465.0" y2="935.0" stroke="#444" stroke-width="1"/>
+<line x1="1603" y1="1026" x2="1465.0" y2="1080.0" stroke="#444" stroke-width="1"/>
+<line x1="1603" y1="1026" x2="1465.0" y2="1150.0" stroke="#444" stroke-width="1"/>
+<line x1="1603" y1="1026" x2="1465.0" y2="1220.0" stroke="#444" stroke-width="1"/>
+<line x1="1625" y1="988" x2="1625" y2="520" stroke="#222" stroke-width="1.4" marker-end="url(#tri)"/>
+<text x="1635" y="760.0" font-size="11" fill="#333" font-style="italic">generalization</text>
+<path d="M1625,1120 L1625,1350 L95,1350 L95,860" fill="none" stroke="#222" stroke-width="1.4" marker-end="url(#tri)"/>
+<text x="860.0" y="1344" font-size="11" fill="#333" font-style="italic" text-anchor="middle">generalization — the Owner can perform every Baker and Cashier use case</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTpmYmU2Y2ZmOS1hZjMwLTQ5YzgtYmFmYy1iY2I3MTM5ZWJjMTAAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaPEZmtQ4b/1g4sPNZcwYZXIAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDo0YWUwYWFmOS1hMDBjLTRkMTItYTg5Yy00OWFkZGU0NzI0NWFscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoTutr6b4tKiDgvtshKsJLgQAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggzhmzwbS3/2i1ClZgF9VgXR5O0EeLfHs24iidnV10jaCkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaCO48w5B9fYsrj1bcY4lcyYAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYIAhShqPqfQ2F1sqAdzjqznkCzVtsGDfafKoL1B6nd7GMZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GUAIZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOmZiZTZjZmY5LWFmMzAtNDljOC1iYWZjLWJjYjcxMzllYmMxMC9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOjkwN2ZmYTQ1LWQyYjAtNDhmMC05MThiLTRkMGVjY2M5NDAyNnJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCDOGbPBtLf/aLUKVmAX1WBdHk7QR4t8ezbiKJ2dXXSNoKJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggz2VvC8VVStUxTVpULblkv0J3P00kvDh3DNtwqLf9OPmiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggfWOAriqZ6suHyM8WbShmLiU40KKBU+gr5RmXN6ftoQx0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQIVa4BN8gtQJzg8F6O7B4jXafzViZADEBuH+I6sf3Zf8tnwkTxRvt7QAqyHMAXAE3a78r6SjXQnJe6WHYgo/aBk=</c2pa:manifest></metadata></svg>

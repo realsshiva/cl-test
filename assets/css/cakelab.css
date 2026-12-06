@@ -1,0 +1,624 @@
+/* cakelab.css: the CakeLab look for the staff systems (Inventory, POS, Sales).
+   Loaded by /cl-test/assets/brand_head.php AFTER bootstrap.min.css and nav.css. It only restyles:
+   every page keeps its Bootstrap classes, markup and behavior.
+
+   - Fonts: Inter for text, Baloo (the logotype's face) for page titles and the brand.
+   - A warm "bakery" palette: cream canvas, cocoa-black sidebar, soft borders and shadows.
+   - Bootstrap's "primary" follows the system's accent (--cl-accent, set by brand_head.php):
+     Inventory blue, POS teal, Sales violet. Success / warning / danger keep their meaning. */
+
+/* ---------- Tokens ----------
+   Light pages take the warm palette below. A page in Bootstrap's dark mode
+   (<html data-bs-theme="dark">, e.g. the Cake Builder) keeps Bootstrap's own dark colors
+   and gets dark values for the CakeLab tokens instead. */
+:root {
+    /* Fallback accent (Inventory). brand_head.php sets the real one per system. */
+    --cl-accent: #2563eb;
+    --cl-accent-rgb: 37, 99, 235;
+    --cl-accent-dark: #1d4ed8;
+    --cl-accent-2: #4f46e5;
+
+    --cl-ink: #1d1a17;
+    --cl-ink-rgb: 29, 26, 23;
+    --cl-text: #2b2622;
+    --cl-text-2: #4a433d;
+    --cl-muted: #6f675f;
+    --cl-canvas: #f6f3ef;
+    --cl-surface: #ffffff;
+    --cl-surface-2: #faf8f5;
+    --cl-hover-bg: #f3eee8;
+    --cl-track: #efe9e2;
+    --cl-border: #ebe5de;
+    --cl-border-strong: #dcd4ca;
+    --cl-border-hover: #c9beb2;
+    --cl-shadow-rgb: 52, 36, 20;
+
+    --cl-font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --cl-font-display: "Baloo", "Inter", system-ui, sans-serif;
+
+    /* Sidebar (read by nav.css and app_sidebar.css) */
+    --app-sidebar-bg: #191512;
+    --app-sidebar-color: #b8aea4;
+    --app-sidebar-muted: #91877d;
+    --app-sidebar-hover-bg: rgba(255, 244, 230, 0.06);
+    --app-sidebar-border: rgba(255, 244, 230, 0.08);
+
+    /* Bootstrap, in both light and dark mode */
+    --bs-body-font-family: var(--cl-font);
+    --bs-border-radius: 0.6rem;
+    --bs-border-radius-sm: 0.45rem;
+    --bs-border-radius-lg: 0.85rem;
+    --bs-border-radius-xl: 1.1rem;
+    --bs-border-radius-xxl: 1.5rem;
+    --bs-primary: var(--cl-accent);
+    --bs-primary-rgb: var(--cl-accent-rgb);
+    --bs-focus-ring-color: rgba(var(--cl-accent-rgb), 0.25);
+}
+
+/* Bootstrap, re-tuned for light pages */
+:root:not([data-bs-theme="dark"]) {
+    --bs-body-color: var(--cl-text);
+    --bs-body-color-rgb: 43, 38, 34;
+    --bs-emphasis-color: var(--cl-ink);
+    --bs-emphasis-color-rgb: var(--cl-ink-rgb);
+    --bs-heading-color: var(--cl-ink);
+    --bs-secondary-color: var(--cl-muted);
+    --bs-secondary-color-rgb: 111, 103, 95;
+    --bs-secondary-bg: #efe9e2;
+    --bs-secondary-bg-rgb: 239, 233, 226;
+    --bs-tertiary-bg: var(--cl-canvas);
+    --bs-tertiary-bg-rgb: 246, 243, 239;
+    --bs-border-color: var(--cl-border);
+    --bs-border-color-translucent: rgba(var(--cl-shadow-rgb), 0.1);
+    --bs-box-shadow-sm: 0 0 0 1px rgba(var(--cl-shadow-rgb), 0.06), 0 1px 2px rgba(var(--cl-shadow-rgb), 0.05), 0 4px 14px -6px rgba(var(--cl-shadow-rgb), 0.1);
+    --bs-box-shadow: 0 0 0 1px rgba(var(--cl-shadow-rgb), 0.06), 0 10px 28px -10px rgba(var(--cl-shadow-rgb), 0.22), 0 2px 6px rgba(var(--cl-shadow-rgb), 0.06);
+    --bs-box-shadow-lg: 0 24px 60px -18px rgba(var(--cl-shadow-rgb), 0.35), 0 4px 12px rgba(var(--cl-shadow-rgb), 0.08);
+
+    --bs-primary-text-emphasis: var(--cl-accent-dark);
+    --bs-primary-bg-subtle: rgba(var(--cl-accent-rgb), 0.1);
+    --bs-primary-border-subtle: rgba(var(--cl-accent-rgb), 0.3);
+    --bs-link-color: var(--cl-accent);
+    --bs-link-color-rgb: var(--cl-accent-rgb);
+    --bs-link-hover-color: var(--cl-accent-dark);
+    --bs-link-hover-color-rgb: var(--cl-accent-rgb);
+
+    /* Warmer neutrals for the "secondary" and "light" helpers */
+    --bs-secondary-bg-subtle: #f1ece6;
+    --bs-secondary-border-subtle: #ddd5cc;
+    --bs-secondary-text-emphasis: #4a433d;
+    --bs-light-bg-subtle: #faf8f5;
+}
+
+/* CakeLab tokens for dark pages (Bootstrap's dark colors stay as they are). */
+[data-bs-theme="dark"] {
+    --cl-ink: #f3eee8;
+    --cl-ink-rgb: 243, 238, 232;
+    --cl-text: #ded6cd;
+    --cl-text-2: #d2c9bf;
+    --cl-muted: #a79d93;
+    --cl-canvas: var(--bs-tertiary-bg);
+    --cl-surface: var(--bs-body-bg);
+    --cl-surface-2: rgba(255, 255, 255, 0.04);
+    --cl-hover-bg: rgba(255, 255, 255, 0.08);
+    --cl-track: rgba(255, 255, 255, 0.1);
+    --cl-border: rgba(255, 255, 255, 0.1);
+    --cl-border-strong: rgba(255, 255, 255, 0.16);
+    --cl-border-hover: rgba(255, 255, 255, 0.28);
+    --cl-shadow-rgb: 0, 0, 0;
+}
+
+/* ---------- Base ---------- */
+body {
+    font-family: var(--cl-font);
+    /* No contextual alternates: Inter would draw "6x6" as "6×6" and raise hyphens between digits,
+       and stored values (sizes, dates, codes) must show exactly as entered. */
+    font-feature-settings: "calt" 0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+}
+
+/* A faint wash of the system color across the top of the canvas. */
+body.bg-body-tertiary {
+    background-image: radial-gradient(1100px 420px at 75% -140px, rgba(var(--cl-accent-rgb), 0.08), transparent 70%);
+    background-repeat: no-repeat;
+}
+
+::selection {
+    background: rgba(var(--cl-accent-rgb), 0.2);
+}
+
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(var(--cl-shadow-rgb), 0.25) transparent;
+}
+
+a {
+    text-underline-offset: 0.18em;
+}
+
+/* ---------- Headings ---------- */
+.page-title {
+    font-family: var(--cl-font-display);
+    font-weight: 400;
+    font-size: clamp(1.65rem, 1.25rem + 1vw, 2.1rem);
+    line-height: 1.1;
+    letter-spacing: 0.005em;
+    color: var(--cl-ink);
+}
+
+/* Subtitle line that follows a page title */
+.page-title + p,
+.page-title + .text-body-secondary {
+    color: var(--cl-muted);
+}
+
+.app-main h2.h5,
+.app-main h2.h6,
+.app-main .h5.fw-semibold {
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: var(--cl-ink);
+}
+
+.modal-title {
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.fw-semibold {
+    font-weight: 600 !important;
+}
+
+/* ---------- Breadcrumb ---------- */
+.breadcrumb {
+    --bs-breadcrumb-divider: "\203A";
+    --bs-breadcrumb-divider-color: var(--cl-border-strong);
+    --bs-breadcrumb-item-active-color: var(--cl-muted);
+    font-size: 0.85rem;
+    font-weight: 500;
+}
+
+.breadcrumb a {
+    color: var(--cl-muted);
+    text-decoration: none;
+}
+
+.breadcrumb a:hover,
+.breadcrumb a:focus-visible {
+    color: var(--cl-accent);
+}
+
+/* ---------- Cards ---------- */
+.card {
+    --bs-card-border-color: var(--cl-border);
+    --bs-card-border-radius: 1rem;
+    --bs-card-inner-border-radius: calc(1rem - 1px);
+    --bs-card-cap-bg: transparent;
+    --bs-card-cap-padding-y: 0.9rem;
+    --bs-card-cap-padding-x: 1.25rem;
+    --bs-card-spacer-x: 1.25rem;
+}
+
+.card-header {
+    font-weight: 600;
+    color: var(--cl-ink);
+    border-bottom-color: var(--cl-border);
+}
+
+.card-footer {
+    background-color: var(--cl-surface-2);
+    border-top-color: var(--cl-border);
+}
+
+.card-hover:hover,
+.card-hover:focus-visible {
+    border-color: rgba(var(--cl-accent-rgb), 0.35) !important;
+}
+
+.card-img-top,
+.product-photo,
+.recipe-photo {
+    background-color: var(--cl-surface-2);
+}
+
+/* Square icon tile on cards and stat widgets */
+.icon-tile {
+    width: 3rem;
+    height: 3rem;
+    border-radius: 0.85rem;
+    font-size: 1.3rem;
+}
+
+.icon-tile > img {
+    width: 1.9rem;
+    height: 1.9rem;
+    object-fit: contain;
+}
+
+.stat-label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--cl-muted);
+}
+
+.stat-value {
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--cl-ink);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Heading icon for dashboard sections (brand illustration in a tile). */
+.section-icon {
+    width: 2.25rem;
+    height: 2.25rem;
+    flex-shrink: 0;
+    display: inline-grid;
+    place-items: center;
+    border-radius: 0.7rem;
+    background: var(--cl-surface);
+    box-shadow: var(--bs-box-shadow-sm);
+}
+
+.section-icon > img {
+    width: 1.5rem;
+    height: 1.5rem;
+    object-fit: contain;
+}
+
+/* ---------- Tables ---------- */
+.table {
+    --bs-table-color: var(--cl-text);
+    --bs-table-border-color: var(--cl-border);
+    --bs-table-striped-bg: rgba(var(--cl-shadow-rgb), 0.025);
+    --bs-table-hover-bg: rgba(var(--cl-accent-rgb), 0.045);
+    --bs-table-active-bg: rgba(var(--cl-accent-rgb), 0.08);
+    font-variant-numeric: tabular-nums;
+}
+
+.table > :not(caption) > * > * {
+    padding: 0.7rem 0.85rem;
+}
+
+.table-sm > :not(caption) > * > * {
+    padding: 0.4rem 0.6rem;
+}
+
+.table thead th,
+.table-light {
+    --bs-table-bg: var(--cl-surface-2);
+    --bs-table-color: var(--cl-muted);
+    --bs-table-border-color: var(--cl-border);
+}
+
+.table thead th {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    color: var(--cl-muted);
+    border-bottom-width: 1px;
+}
+
+/* Tables sitting flush in a card get the card's side padding. */
+.card > .table-responsive > .table > :not(caption) > tr > :first-child,
+.card > .table-responsive > .table > :not(caption) > * > tr > :first-child,
+.card > .table > :not(caption) > * > tr > :first-child {
+    padding-left: 1.25rem;
+}
+
+.card > .table-responsive > .table > :not(caption) > * > tr > :last-child,
+.card > .table > :not(caption) > * > tr > :last-child {
+    padding-right: 1.25rem;
+}
+
+.card > .table-responsive:last-child > .table,
+.card > .table-responsive:last-child > .table > :last-child > tr:last-child > * {
+    margin-bottom: 0;
+    border-bottom-width: 0;
+}
+
+/* ---------- Buttons ---------- */
+.btn {
+    --bs-btn-font-weight: 600;
+    --bs-btn-border-radius: 0.6rem;
+    --bs-btn-focus-box-shadow: 0 0 0 0.22rem rgba(var(--cl-accent-rgb), 0.25);
+    letter-spacing: -0.005em;
+}
+
+.btn-sm,
+.btn-group-sm > .btn {
+    --bs-btn-border-radius: 0.5rem;
+}
+
+.btn-lg,
+.btn-group-lg > .btn {
+    --bs-btn-border-radius: 0.8rem;
+}
+
+.btn-primary {
+    --bs-btn-bg: var(--cl-accent);
+    --bs-btn-border-color: var(--cl-accent);
+    --bs-btn-hover-bg: var(--cl-accent-dark);
+    --bs-btn-hover-border-color: var(--cl-accent-dark);
+    --bs-btn-active-bg: var(--cl-accent-dark);
+    --bs-btn-active-border-color: var(--cl-accent-dark);
+    --bs-btn-disabled-bg: var(--cl-accent);
+    --bs-btn-disabled-border-color: var(--cl-accent);
+    --bs-btn-focus-shadow-rgb: var(--cl-accent-rgb);
+    box-shadow: 0 1px 2px rgba(var(--cl-accent-rgb), 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.btn-outline-primary {
+    --bs-btn-color: var(--cl-accent);
+    --bs-btn-border-color: rgba(var(--cl-accent-rgb), 0.45);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: var(--cl-accent);
+    --bs-btn-hover-border-color: var(--cl-accent);
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: var(--cl-accent);
+    --bs-btn-active-border-color: var(--cl-accent);
+    --bs-btn-disabled-color: var(--cl-accent);
+    --bs-btn-disabled-border-color: rgba(var(--cl-accent-rgb), 0.45);
+    --bs-btn-focus-shadow-rgb: var(--cl-accent-rgb);
+}
+
+.btn-outline-secondary {
+    --bs-btn-color: var(--cl-text-2);
+    --bs-btn-bg: var(--cl-surface);
+    --bs-btn-border-color: var(--cl-border-strong);
+    --bs-btn-hover-color: var(--cl-ink);
+    --bs-btn-hover-bg: var(--cl-hover-bg);
+    --bs-btn-hover-border-color: var(--cl-border-hover);
+    --bs-btn-active-color: var(--cl-surface);
+    --bs-btn-active-bg: var(--cl-ink);
+    --bs-btn-active-border-color: var(--cl-ink);
+    --bs-btn-disabled-color: var(--cl-muted);
+    --bs-btn-disabled-bg: var(--cl-surface);
+    --bs-btn-disabled-border-color: var(--cl-border);
+    --bs-btn-focus-shadow-rgb: var(--cl-ink-rgb);
+}
+
+:root:not([data-bs-theme="dark"]) .btn-light {
+    --bs-btn-bg: var(--cl-surface);
+    --bs-btn-border-color: var(--cl-border);
+    --bs-btn-hover-bg: var(--cl-hover-bg);
+    --bs-btn-hover-border-color: var(--cl-border-strong);
+}
+
+.btn-secondary {
+    --bs-btn-bg: #4a433d;
+    --bs-btn-border-color: #4a433d;
+    --bs-btn-hover-bg: var(--cl-ink);
+    --bs-btn-hover-border-color: var(--cl-ink);
+    --bs-btn-active-bg: var(--cl-ink);
+    --bs-btn-active-border-color: var(--cl-ink);
+    --bs-btn-disabled-bg: #8a8178;
+    --bs-btn-disabled-border-color: #8a8178;
+}
+
+.btn-link {
+    --bs-btn-font-weight: 600;
+    text-decoration: none;
+}
+
+.btn-link:hover {
+    text-decoration: underline;
+}
+
+.btn:not(.btn-link):not(.btn-close) {
+    transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+}
+
+.btn:not(.btn-link):not(:disabled):active {
+    transform: translateY(1px);
+}
+
+/* Segmented toggles (btn-group of btn-check radios) read as one control. */
+.btn-group > .btn-check:checked + .btn,
+.btn-group > .btn.active {
+    box-shadow: none;
+}
+
+/* ---------- Forms ---------- */
+.form-label {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--cl-text-2);
+    margin-bottom: 0.35rem;
+}
+
+.form-control,
+.form-select {
+    border-color: var(--cl-border-strong);
+    background-color: var(--cl-surface);
+    color: var(--cl-text);
+}
+
+.form-control::placeholder {
+    color: #a49a90;
+}
+
+.form-control:hover:not(:focus):not(:disabled),
+.form-select:hover:not(:focus):not(:disabled) {
+    border-color: var(--cl-border-hover);
+}
+
+.form-control:focus,
+.form-select:focus,
+.form-check-input:focus {
+    border-color: rgba(var(--cl-accent-rgb), 0.6);
+    box-shadow: 0 0 0 0.22rem rgba(var(--cl-accent-rgb), 0.16);
+}
+
+.form-control:disabled,
+.form-select:disabled,
+.form-control[readonly] {
+    background-color: var(--cl-surface-2);
+}
+
+.form-check-input {
+    border-color: var(--cl-border-hover);
+}
+
+.form-check-input:checked {
+    background-color: var(--cl-accent);
+    border-color: var(--cl-accent);
+}
+
+.form-check-input[type="checkbox"]:indeterminate {
+    background-color: var(--cl-accent);
+    border-color: var(--cl-accent);
+}
+
+.form-range::-webkit-slider-thumb {
+    background-color: var(--cl-accent);
+}
+
+.form-range::-moz-range-thumb {
+    background-color: var(--cl-accent);
+}
+
+.input-group-text {
+    background-color: var(--cl-surface-2);
+    border-color: var(--cl-border-strong);
+    color: var(--cl-muted);
+}
+
+/* ---------- Badges, alerts ---------- */
+.badge {
+    --bs-badge-font-weight: 600;
+    --bs-badge-border-radius: 0.45rem;
+    --bs-badge-padding-y: 0.4em;
+    --bs-badge-padding-x: 0.65em;
+    letter-spacing: 0.01em;
+}
+
+.alert {
+    --bs-alert-border-radius: 0.85rem;
+}
+
+/* ---------- Modals ---------- */
+.modal {
+    --bs-modal-border-radius: 1.15rem;
+    --bs-modal-inner-border-radius: 1.15rem;
+    --bs-modal-border-width: 0;
+    --bs-modal-box-shadow: var(--bs-box-shadow-lg);
+    --bs-modal-header-border-width: 0;
+    --bs-modal-footer-border-width: 0;
+    --bs-modal-header-padding: 1.25rem 1.5rem 0.5rem;
+    --bs-modal-padding: 1.25rem 1.5rem;
+}
+
+.modal-content {
+    box-shadow: var(--bs-modal-box-shadow);
+}
+
+.modal-footer {
+    background-color: var(--cl-surface-2);
+    border-bottom-left-radius: var(--bs-modal-inner-border-radius);
+    border-bottom-right-radius: var(--bs-modal-inner-border-radius);
+}
+
+.modal-backdrop {
+    --bs-backdrop-bg: #1d1a17;
+    --bs-backdrop-opacity: 0.45;
+}
+
+/* ---------- Navs, lists, menus ---------- */
+.nav-pills {
+    --bs-nav-pills-link-active-bg: var(--cl-accent);
+    --bs-nav-pills-border-radius: 0.6rem;
+}
+
+.nav-tabs {
+    --bs-nav-tabs-border-color: var(--cl-border);
+    --bs-nav-tabs-link-active-color: var(--cl-ink);
+    --bs-nav-tabs-link-active-border-color: var(--cl-border) var(--cl-border) var(--bs-body-bg);
+    --bs-nav-tabs-link-hover-border-color: transparent transparent var(--cl-border);
+}
+
+.app-main .nav-tabs .nav-link,
+.app-main .nav-pills .nav-link {
+    font-weight: 600;
+}
+
+.app-main .nav-tabs .nav-link:not(.active) {
+    color: var(--cl-muted);
+}
+
+.app-main .nav-tabs .nav-link.active {
+    box-shadow: inset 0 2px 0 var(--cl-accent);
+}
+
+.list-group {
+    --bs-list-group-border-color: var(--cl-border);
+    --bs-list-group-active-bg: var(--cl-accent);
+    --bs-list-group-active-border-color: var(--cl-accent);
+    --bs-list-group-action-hover-bg: var(--cl-surface-2);
+    --bs-list-group-action-active-bg: var(--cl-hover-bg);
+}
+
+.dropdown-menu {
+    --bs-dropdown-border-color: var(--cl-border);
+    --bs-dropdown-border-radius: 0.85rem;
+    --bs-dropdown-link-active-bg: var(--cl-accent);
+    --bs-dropdown-link-hover-bg: var(--cl-surface-2);
+    --bs-dropdown-box-shadow: var(--bs-box-shadow);
+    box-shadow: var(--bs-dropdown-box-shadow);
+}
+
+.pagination {
+    --bs-pagination-color: var(--cl-accent);
+    --bs-pagination-hover-color: var(--cl-accent-dark);
+    --bs-pagination-border-color: var(--cl-border);
+    --bs-pagination-active-bg: var(--cl-accent);
+    --bs-pagination-active-border-color: var(--cl-accent);
+    --bs-pagination-focus-box-shadow: 0 0 0 0.22rem rgba(var(--cl-accent-rgb), 0.25);
+}
+
+.progress,
+.progress-stacked {
+    --bs-progress-bar-bg: var(--cl-accent);
+    --bs-progress-bg: var(--cl-track);
+}
+
+.toast {
+    --bs-toast-border-radius: 0.85rem;
+    --bs-toast-border-color: var(--cl-border);
+}
+
+/* ---------- Shell ---------- */
+.app-topbar {
+    background-color: var(--app-sidebar-bg);
+    box-shadow: 0 1px 0 var(--app-sidebar-border);
+}
+
+/* Sticky bottom bars inside pages (e.g. Waste Log totals). */
+.app-main .sticky-bottom {
+    backdrop-filter: saturate(1.2) blur(6px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .btn:not(.btn-link):not(.btn-close) {
+        transition: none;
+    }
+
+    .btn:not(.btn-link):not(:disabled):active {
+        transform: none;
+    }
+}
+
+/* ---------- Print: keep paper plain ---------- */
+@media print {
+    body.bg-body-tertiary {
+        background: #fff;
+    }
+
+    .card,
+    .shadow-sm {
+        box-shadow: none !important;
+    }
+}

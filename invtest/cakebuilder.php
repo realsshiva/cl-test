@@ -2,6 +2,14 @@
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/cake_options.php';
 
+// Kiosk mode (opened from the kiosk's "Design Your Own" with ?kiosk=1): full screen, no staff sidebar,
+// and a finished cake goes into the customer's kiosk cart instead of straight to the production queue.
+// It reaches the production queue when the order is paid at the Kiosk Counter (kiosktest/posk/kcounter.php).
+$kioskMode = ($_GET['kiosk'] ?? $_POST['kiosk'] ?? '') === '1';
+if ($kioskMode && session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+
 function e($value): string
 {
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
@@ -171,6 +179,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'add_c
         $sizeFinishes = array_values(array_diff($sizeFinishes, [$foundation !== '' ? $foundation : 'Plain']));
         $designJson = json_encode(cakeCleanDesign($posted, $posted['toppings'], $tierCount, $sizeFinishes));
 
+        if ($kioskMode) {
+            // Into the kiosk cart. The price is confirmed by staff at the Kiosk Counter.
+            if (!isset($_SESSION['kiosk_cart']) || !is_array($_SESSION['kiosk_cart'])) {
+                $_SESSION['kiosk_cart'] = [];
+            }
+            $lineId = bin2hex(random_bytes(8));
+            $_SESSION['kiosk_cart'][$lineId] = [
+                'line_id' => $lineId,
+                'type' => 'custom',
+                'variant_id' => 0,
+                'product_id' => $posted['variant'],
+                'product_name' => 'Custom Cake - ' . $parts,
+                'unit_price' => '0.00',
+                'quantity' => $quantity,
+                'custom' => [
+                    'recvar' => $posted['variant'],
+                    'batch_name' => $batchName,
+                    'base' => $posted['base'],
+                    'accent' => $posted['accent'],
+                    'toppings' => $toppingList,
+                    'message' => $posted['message'],
+                    'customer' => $customer,
+                    'pickup' => $pickupDate,
+                    'notes' => $notes,
+                    'design' => $designJson,
+                ],
+            ];
+            $_SESSION['kiosk_cart_message'] = 'Your custom cake was added to My Orders.';
+            header('Location: /cl-test/kiosktest/cart.php');
+            exit;
+        }
+
         try {
             $conn->begin_transaction();
             $insert = $conn->prepare('INSERT INTO `m3-production_batch` (`recvar-Id`, `prodbatch-Name`, `prodbatch-Qty`, `prodbatch-Status`) VALUES (?, ?, ?, ?)');
@@ -242,30 +282,54 @@ $builderData = [
     'photoUrl' => CAKE_PHOTO_URL,
     'photoUpload' => '/cl-test/invtest/cake_photo.php',
     'initial' => $posted,
+    'kiosk' => $kioskMode,
 ];
+// Kiosk header: how many items are already in the customer's order.
+$kioskCartCount = 0;
+if ($kioskMode) {
+    foreach (($_SESSION['kiosk_cart'] ?? []) as $cartLine) {
+        $kioskCartCount += max(0, (int)($cartLine['quantity'] ?? 0));
+    }
+}
 $jsonFlags = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE;
 $value = fn(string $key, string $default = '') => e($posted[$key] ?? $default);
 ?>
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="dark">
+<html lang="en" data-bs-theme="<?php echo $kioskMode ? 'light' : 'dark'; ?>">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Cake Builder</title>
+    <title><?php echo $kioskMode ? 'CakeLab | Design Your Own Cake' : 'Cake Builder'; ?></title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="<?php echo e(CAKE_FONTS_URL); ?>">
     <link rel="stylesheet" href="/cl-test/invtest/nav.css">
+    <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead('staff', $kioskMode ? 'kiosk' : null); ?>
     <link rel="stylesheet" href="/cl-test/invtest/cakebuilder.css?v=<?php echo filemtime(__DIR__ . '/cakebuilder.css'); ?>">
 </head>
-<body class="bg-body-tertiary">
+<body class="bg-body-tertiary<?php echo $kioskMode ? ' cb-kiosk' : ''; ?>">
 <?php readfile(__DIR__ . '/assets/cake-sprite.svg'); ?>
-<?php include 'nav.php'; ?>
+<?php if (!$kioskMode) include 'nav.php'; ?>
+
+<?php if ($kioskMode): ?>
+<header class="cb-kiosk-bar">
+    <a class="cb-kiosk-back" href="/cl-test/kiosktest/4cards.php"><i class="bi bi-arrow-left"></i><span>Menu</span></a>
+    <div class="cb-kiosk-title">
+        <img src="/cl-test/kiosktest/assets/logo.png" alt="CakeLab">
+        <span>Design Your Own Cake</span>
+    </div>
+    <div class="cb-kiosk-tools">
+        <button class="btn cb-btn-surprise" type="button" id="cb-surprise"><i class="bi bi-dice-5 me-1"></i>Surprise me</button>
+        <a class="cb-kiosk-cart" href="/cl-test/kiosktest/cart.php"><i class="bi bi-bag"></i><span>My Orders</span><span class="cb-kiosk-cart-count"><?php echo $kioskCartCount; ?></span></a>
+    </div>
+</header>
+<?php endif; ?>
 
 <main class="app-main">
     <div class="container-fluid py-4 px-3 px-lg-4">
+        <?php if (!$kioskMode): ?>
         <nav aria-label="breadcrumb">
             <ol class="breadcrumb small mb-2">
                 <li class="breadcrumb-item"><a href="/cl-test/invtest/rcategory.php">Recipe Categories</a></li>
@@ -286,6 +350,7 @@ $value = fn(string $key, string $default = '') => e($posted[$key] ?? $default);
                 <button class="btn cb-btn-surprise" type="button" id="cb-surprise"><i class="bi bi-dice-5 me-1"></i>Surprise me</button>
             </div>
         </div>
+        <?php endif; ?>
 
         <noscript><div class="alert alert-warning">The Cake Builder needs JavaScript turned on.</div></noscript>
 
@@ -298,8 +363,9 @@ $value = fn(string $key, string $default = '') => e($posted[$key] ?? $default);
                 <i class="bi bi-inbox fs-1 d-block mb-2"></i>No Custom Cake recipes with sizes are set up yet.
             </div></div>
         <?php else: ?>
-        <form id="cake-form" method="post" action="cakebuilder.php" novalidate>
+        <form id="cake-form" method="post" action="cakebuilder.php<?php echo $kioskMode ? '?kiosk=1' : ''; ?>" novalidate>
             <input type="hidden" name="action" value="add_custom_cake">
+            <?php if ($kioskMode): ?><input type="hidden" name="kiosk" value="1"><?php endif; ?>
             <!-- Where the toppings and the message sit on the cake (JSON, kept up to date by cakebuilder.js). -->
             <input type="hidden" name="layout" id="cb-layout" value="">
             <div class="row g-4">
@@ -581,7 +647,9 @@ $value = fn(string $key, string $default = '') => e($posted[$key] ?? $default);
                             <!-- 8. Review -->
                             <section class="cb-step" data-step="7" aria-labelledby="cb-h7" hidden>
                                 <h2 class="cb-step-title" id="cb-h7">Ready for the oven?</h2>
-                                <p class="cb-step-hint">Check your cake, then send it to the production queue.</p>
+                                <p class="cb-step-hint"><?php echo $kioskMode
+                                    ? 'Check your cake, then add it to your order. Our staff will confirm the price at the counter.'
+                                    : 'Check your cake, then send it to the production queue.'; ?></p>
                                 <dl class="cb-summary" id="cb-summary"></dl>
                                 <div class="row g-3 mt-1">
                                     <div class="col-sm-5">
@@ -597,7 +665,7 @@ $value = fn(string $key, string $default = '') => e($posted[$key] ?? $default);
                                         <input class="form-control" type="date" id="cb-pickup" name="pickup" min="<?php echo e(date('Y-m-d')); ?>" value="<?php echo $value('pickup'); ?>">
                                     </div>
                                     <div class="col-12">
-                                        <label class="form-label" for="cb-customer">Customer name <span class="text-body-secondary">(optional)</span></label>
+                                        <label class="form-label" for="cb-customer"><?php echo $kioskMode ? 'Your name' : 'Customer name'; ?> <span class="text-body-secondary">(optional)</span></label>
                                         <input class="form-control" type="text" id="cb-customer" name="customer" maxlength="60" value="<?php echo $value('customer'); ?>" autocomplete="off">
                                         <div class="small text-warning-emphasis mt-1 cb-emoji-hint" id="cb-customer-emoji" aria-live="polite" hidden>
                                             <i class="bi bi-info-circle me-1"></i>Emoji can't be saved here, so they were left out.
@@ -625,7 +693,11 @@ $value = fn(string $key, string $default = '') => e($posted[$key] ?? $default);
                             <div class="cb-nav">
                                 <button class="btn btn-outline-secondary" type="button" id="cb-back"><i class="bi bi-arrow-left me-1"></i>Back</button>
                                 <button class="btn btn-primary cb-next" type="button" id="cb-next">Next<i class="bi bi-arrow-right ms-1"></i></button>
+                                <?php if ($kioskMode): ?>
+                                <button class="btn btn-lg cb-submit" type="submit" id="cb-submit" hidden><i class="bi bi-bag-plus-fill me-2"></i>Add to My Orders</button>
+                                <?php else: ?>
                                 <button class="btn btn-lg cb-submit" type="submit" id="cb-submit" hidden><i class="bi bi-send-fill me-2"></i>Send to Production Queue</button>
+                                <?php endif; ?>
                             </div>
                         </div>
                     </div>
@@ -640,5 +712,8 @@ $value = fn(string $key, string $default = '') => e($posted[$key] ?? $default);
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 <script src="/cl-test/invtest/cakedraw.js?v=<?php echo filemtime(__DIR__ . '/cakedraw.js'); ?>"></script>
 <script src="/cl-test/invtest/cakebuilder.js?v=<?php echo filemtime(__DIR__ . '/cakebuilder.js'); ?>"></script>
+<?php if ($kioskMode): ?>
+<script src="/cl-test/kiosktest/assets/idle.js?v=<?php echo filemtime(__DIR__ . '/../kiosktest/assets/idle.js'); ?>"></script>
+<?php endif; ?>
 </body>
 </html>

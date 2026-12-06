@@ -247,6 +247,7 @@ $paginationQuery = [
 	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
 	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
 	<link rel="stylesheet" href="/cl-test/invtest/nav.css">
+	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
 </head>
 <body class="bg-body-tertiary">
 <?php include 'nav.php'; ?>
@@ -267,7 +268,7 @@ $paginationQuery = [
 						<input id="filter-date" class="form-control" name="date" type="date" value="<?php echo e($selectedDate); ?>" required>
 					</div>
 					<fieldset class="col-12 col-sm-auto">
-						<legend class="form-label fs-6 float-none w-auto mb-2">Timeframe</legend>
+						<legend class="form-label float-none w-auto">Timeframe</legend>
 						<div class="btn-group flex-wrap" role="group">
 							<?php foreach (['day' => 'Day', 'week' => 'Week', 'month' => 'Month', 'year' => 'Year'] as $periodValue => $periodLabel): ?>
 								<input class="btn-check" type="radio" name="period" id="period-<?php echo e($periodValue); ?>" value="<?php echo e($periodValue); ?>" autocomplete="off" <?php echo $period === $periodValue ? 'checked' : ''; ?>>
