@@ -35,8 +35,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
 			$transactionStarted = true;
 
 			$lookup = $conn->prepare(
-				'SELECT `fgm-Status` FROM `m4-finishedgoods_master`
-				 WHERE `fgm-Id` = ? FOR UPDATE'
+				'SELECT fg.`fgm-Status`,
+				        (SELECT COALESCE(SUM(dl.`dl-QtyToSend`), 0)
+				         FROM `m8-dispatch_log` dl
+				         WHERE dl.`fgm-Id` = fg.`fgm-Id` AND dl.`dl-Status` = \'Pending\') AS `pending-qty`
+				 FROM `m4-finishedgoods_master` fg
+				 WHERE fg.`fgm-Id` = ? FOR UPDATE'
 			);
 			$lookup->bind_param('i', $finishedGoodId);
 			$lookup->execute();
@@ -47,6 +51,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
 				$conn->rollback();
 				$transactionStarted = false;
 				$error = 'This finished-goods record cannot be edited.';
+			} elseif ($quantity < (int)$record['pending-qty']) {
+				$conn->rollback();
+				$transactionStarted = false;
+				$error = 'Quantity cannot be lower than the ' . (int)$record['pending-qty']
+					. ' unit(s) already in pending dispatches. Cancel those dispatches first.';
 			} else {
 				$update = $conn->prepare(
 					'UPDATE `m4-finishedgoods_master`
@@ -80,11 +89,20 @@ try {
 		 WHERE `fgm-Status` <> \'Dispatched\' AND `fgm-QtyStock` > 0'
 	);
 	$finishedGoods = $conn->query(
-		'SELECT fg.`fgm-Id`, b.`prodbatch-Name`, fg.`fgm-QtyStock`, fg.`fgm-ExpiryDate`, fg.`fgm-Status`
+		'SELECT fg.`fgm-Id`, b.`prodbatch-Name`, fg.`fgm-QtyStock`, fg.`fgm-ExpiryDate`, fg.`fgm-Status`,
+		        COALESCE(pd.`pending-qty`, 0) AS `pending-qty`,
+		        fg.`fgm-QtyStock` - COALESCE(pd.`pending-qty`, 0) AS `available-qty`
 		 FROM `m4-finishedgoods_master` fg
 		 JOIN `m33-production_log` pl ON pl.`prodlog-Id` = fg.`prodlog-Id`
 		 JOIN `m3-production_batch` b ON b.`prodbatch-Id` = pl.`prodbatch-Id`
-		 WHERE fg.`fgm-QtyStock` > 0 AND fg.`fgm-ExpiryDate` > CURDATE()
+		 LEFT JOIN (
+		 	SELECT `fgm-Id`, SUM(`dl-QtyToSend`) AS `pending-qty`
+		 	FROM `m8-dispatch_log`
+		 	WHERE `dl-Status` = \'Pending\'
+		 	GROUP BY `fgm-Id`
+		 ) pd ON pd.`fgm-Id` = fg.`fgm-Id`
+		 WHERE fg.`fgm-QtyStock` - COALESCE(pd.`pending-qty`, 0) > 0
+		   AND fg.`fgm-ExpiryDate` > CURDATE()
 		 ORDER BY fg.`fgm-ExpiryDate` ASC, fg.`fgm-Id` ASC'
 	);
 } catch (mysqli_sql_exception $exception) {
@@ -117,7 +135,7 @@ try {
 			<div class="alert alert-success" role="status"><i class="bi bi-check-circle me-2"></i>Finished-goods record updated.</div>
 		<?php endif; ?>
 		<?php if ($message === 'dispatch_logged'): ?>
-			<div class="alert alert-success" role="status"><i class="bi bi-check-circle me-2"></i>Dispatch recorded as Pending. Finished-goods stock has not been changed.</div>
+			<div class="alert alert-success" role="status"><i class="bi bi-check-circle me-2"></i>Dispatch sent to the POS. Those units are reserved until the POS accepts or cancels it.</div>
 		<?php endif; ?>
 
 		<div class="card border-0 shadow-sm">
@@ -133,7 +151,12 @@ try {
 						<?php while ($finishedGood = $finishedGoods->fetch_assoc()): ?>
 							<tr>
 								<td><?php echo e($finishedGood['prodbatch-Name']); ?></td>
-								<td><?php echo e($finishedGood['fgm-QtyStock']); ?></td>
+								<td>
+									<?php echo e($finishedGood['available-qty']); ?>
+									<?php if ((int)$finishedGood['pending-qty'] > 0): ?>
+										<span class="badge rounded-pill text-bg-warning ms-1" title="Sent to the POS, awaiting confirmation"><?php echo e($finishedGood['pending-qty']); ?> pending</span>
+									<?php endif; ?>
+								</td>
 								<td class="text-nowrap"><?php echo e($finishedGood['fgm-ExpiryDate']); ?></td>
 								<td class="text-end">
 									<div class="d-inline-flex flex-wrap justify-content-end gap-2">
@@ -149,7 +172,7 @@ try {
 											data-bs-toggle="modal" data-bs-target="#dispatch-modal"
 											data-id="<?php echo e($finishedGood['fgm-Id']); ?>"
 											data-product="<?php echo e($finishedGood['prodbatch-Name']); ?>"
-											data-quantity="<?php echo e($finishedGood['fgm-QtyStock']); ?>">
+											data-quantity="<?php echo e($finishedGood['available-qty']); ?>">
 											<i class="bi bi-truck me-1"></i>Dispatch
 										</button>
 									</div>

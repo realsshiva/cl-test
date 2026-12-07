@@ -31,11 +31,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			$lookup = $conn->prepare(
 				'SELECT fg.`fgm-QtyStock`, fg.`fgm-Status`,
 				        (fg.`fgm-ExpiryDate` > CURDATE()) AS `is-unexpired`,
-				        b.`recvar-Id`, v.`rec-Id`
+				        b.`recvar-Id`, v.`rec-Id`, v.`recvar-Type`,
+				        r.`rec-Name`, r.`reccat-Id`
 				 FROM `m4-finishedgoods_master` fg
 				 JOIN `m33-production_log` pl ON pl.`prodlog-Id` = fg.`prodlog-Id`
 				 JOIN `m3-production_batch` b ON b.`prodbatch-Id` = pl.`prodbatch-Id`
 				 JOIN `m222-recipe_variant3` v ON v.`recvar-Id` = b.`recvar-Id`
+				 JOIN `m22-recipe_master` r ON r.`rec-Id` = v.`rec-Id`
 				 WHERE fg.`fgm-Id` = ?
 				 FOR UPDATE'
 			);
@@ -44,15 +46,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			$record = $lookup->get_result()->fetch_assoc();
 			$lookup->close();
 
+			// Units already sent in Pending dispatches are reserved: stock is only
+			// deducted when the POS accepts, so they must not be dispatched again.
+			$pendingQuantity = 0;
+			if ($record) {
+				$pendingLookup = $conn->prepare(
+					'SELECT COALESCE(SUM(`dl-QtyToSend`), 0) AS `pending-qty`
+					 FROM `m8-dispatch_log`
+					 WHERE `fgm-Id` = ? AND `dl-Status` = \'Pending\''
+				);
+				$pendingLookup->bind_param('i', $finishedGoodId);
+				$pendingLookup->execute();
+				$pendingQuantity = (int)$pendingLookup->get_result()->fetch_assoc()['pending-qty'];
+				$pendingLookup->close();
+			}
+			$availableQuantity = $record ? (int)$record['fgm-QtyStock'] - $pendingQuantity : 0;
+
+			// The POS can only receive a dispatch that matches one of its products,
+			// so check that here instead of leaving a dispatch it cannot accept.
+			$productMatches = 0;
+			if ($record) {
+				$productLookup = $conn->prepare(
+					'SELECT COUNT(*) AS `matches`
+					 FROM `m10.1-product_information` p
+					 JOIN `m10-product_category` c ON c.`ptc-Id` = p.`ptc-Id`
+					 WHERE c.`reccat-Id` = ?
+					   AND p.`pti-Name` = ?
+					   AND p.`pti-Variant` <=> ?'
+				);
+				$recipeCategoryId = (string)$record['reccat-Id'];
+				$productName = (string)$record['rec-Name'];
+				$productVariant = $record['recvar-Type'];
+				$productLookup->bind_param('sss', $recipeCategoryId, $productName, $productVariant);
+				$productLookup->execute();
+				$productMatches = (int)$productLookup->get_result()->fetch_assoc()['matches'];
+				$productLookup->close();
+			}
+
 			if (!$record) {
 				$error = 'The finished-goods record or its recipe information could not be found.';
 			} elseif ((int)$record['fgm-QtyStock'] < 1
 				|| (int)$record['is-unexpired'] !== 1
 				|| $record['fgm-Status'] === 'Dispatched') {
 				$error = 'This finished-goods record is not available for dispatch.';
-			} elseif ($quantity > (int)$record['fgm-QtyStock']) {
-				$error = 'Dispatch quantity cannot exceed the available quantity of '
-					. (int)$record['fgm-QtyStock'] . '.';
+			} elseif ($availableQuantity < 1) {
+				$error = 'All ' . (int)$record['fgm-QtyStock'] . ' unit(s) of this batch are already in pending dispatches.';
+			} elseif ($quantity > $availableQuantity) {
+				$error = 'Dispatch quantity cannot exceed the available quantity of ' . $availableQuantity
+					. ($pendingQuantity > 0 ? ' (' . $pendingQuantity . ' already pending).' : '.');
+			} elseif ($productMatches === 0) {
+				$error = 'The POS has no product named "' . $record['rec-Name'] . '" ('
+					. ($record['recvar-Type'] ?? 'no variant') . ') in the matching category. Add it in the POS before dispatching.';
+			} elseif ($productMatches > 1) {
+				$error = 'The POS has more than one product named "' . $record['rec-Name'] . '" ('
+					. ($record['recvar-Type'] ?? 'no variant') . '). Remove the duplicate before dispatching.';
 			} else {
 				$insert = $conn->prepare(
 					'INSERT INTO `m8-dispatch_log`

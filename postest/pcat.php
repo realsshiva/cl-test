@@ -15,7 +15,65 @@ $recipeCategoryId = '';
 $externalCategory = '';
 
 $requestMethod = $_SERVER['REQUEST_METHOD'] ?? 'GET';
-if ($requestMethod === 'POST') {
+if ($requestMethod === 'POST' && ($_POST['action'] ?? '') === 'delete_category') {
+    $deleteIdInput = $_POST['ptc-Id'] ?? '';
+    $deleteId = is_string($deleteIdInput) ? filter_var($deleteIdInput, FILTER_VALIDATE_INT) : false;
+
+    if ($deleteId === false || $deleteId < 1) {
+        $error = 'Choose a category to delete.';
+    } else {
+        $transactionStarted = false;
+        try {
+            $conn->begin_transaction();
+            $transactionStarted = true;
+
+            $lookup = $conn->prepare(
+                'SELECT `ptc-Category` FROM `m10-product_category` WHERE `ptc-Id` = ? FOR UPDATE'
+            );
+            $lookup->bind_param('i', $deleteId);
+            $lookup->execute();
+            $categoryToDelete = $lookup->get_result()->fetch_assoc();
+            $lookup->close();
+
+            $productCount = 0;
+            if ($categoryToDelete) {
+                $countQuery = $conn->prepare(
+                    'SELECT COUNT(*) AS `products` FROM `m10.1-product_information` WHERE `ptc-Id` = ? FOR UPDATE'
+                );
+                $countQuery->bind_param('i', $deleteId);
+                $countQuery->execute();
+                $productCount = (int)$countQuery->get_result()->fetch_assoc()['products'];
+                $countQuery->close();
+            }
+
+            if (!$categoryToDelete) {
+                $error = 'That category no longer exists.';
+            } elseif ($productCount > 0) {
+                // Products carry stock, waste and sales history, so never remove them as a side effect.
+                $error = '"' . $categoryToDelete['ptc-Category'] . '" still has ' . $productCount
+                    . ' product(s). Remove its products first, then delete the category.';
+            } else {
+                $delete = $conn->prepare('DELETE FROM `m10-product_category` WHERE `ptc-Id` = ?');
+                $delete->bind_param('i', $deleteId);
+                $delete->execute();
+                $delete->close();
+                $conn->commit();
+                $transactionStarted = false;
+                $success = 'Product category "' . $categoryToDelete['ptc-Category'] . '" deleted.';
+            }
+
+            if ($transactionStarted) {
+                $conn->rollback();
+                $transactionStarted = false;
+            }
+        } catch (mysqli_sql_exception $exception) {
+            if ($transactionStarted) {
+                $conn->rollback();
+            }
+            $error = 'The category could not be deleted: ' . $exception->getMessage();
+        }
+    }
+} elseif ($requestMethod === 'POST') {
     $categorySource = $_POST['category-source'] ?? '';
 
     if ($categorySource === 'bakeshop') {
@@ -31,8 +89,18 @@ if ($requestMethod === 'POST') {
             $categoryResult = $categoryQuery->get_result();
             $recipeCategory = $categoryResult->fetch_assoc();
 
+            $existingQuery = $conn->prepare(
+                'SELECT COUNT(*) AS `existing` FROM `m10-product_category` WHERE `reccat-Id` = ?'
+            );
+            $existingQuery->bind_param('s', $recipeCategoryId);
+            $existingQuery->execute();
+            $alreadyLinked = (int)$existingQuery->get_result()->fetch_assoc()['existing'] > 0;
+            $existingQuery->close();
+
             if (!$recipeCategory) {
                 $error = 'The selected Bakeshop category does not exist.';
+            } elseif ($alreadyLinked) {
+                $error = 'A product category for "' . $recipeCategory['reccat-Name'] . '" already exists.';
             } else {
                 $categoryName = $recipeCategory['reccat-Name'];
                 $insert = $conn->prepare(
@@ -70,7 +138,11 @@ while ($row = $result->fetch_assoc()) {
 
 $productCategories = [];
 $result = $conn->query(
-    'SELECT `ptc-Id`, `ptc-Category` FROM `m10-product_category` ORDER BY `ptc-Category`'
+    'SELECT c.`ptc-Id`, c.`ptc-Category`, c.`reccat-Id`, COUNT(p.`pti-Id`) AS `product-count`
+     FROM `m10-product_category` c
+     LEFT JOIN `m10.1-product_information` p ON p.`ptc-Id` = c.`ptc-Id`
+     GROUP BY c.`ptc-Id`, c.`ptc-Category`, c.`reccat-Id`
+     ORDER BY c.`ptc-Category`, c.`ptc-Id`'
 );
 while ($row = $result->fetch_assoc()) {
     $productCategories[] = $row;
@@ -110,9 +182,16 @@ while ($row = $result->fetch_assoc()) {
                         <?= $inventoryMode ? 'Choose a category to see its products and stock.' : 'Choose a category to manage its products and prices.' ?>
                     </p>
                 </div>
-                <button class="btn btn-primary" id="open-category-form" type="button" data-bs-toggle="modal" data-bs-target="#category-dialog">
-                    <i class="bi bi-plus-lg me-1"></i>Add Product Category
-                </button>
+                <div class="d-flex flex-wrap gap-2">
+                    <?php if (!$inventoryMode && $productCategories): ?>
+                        <button class="btn btn-outline-danger" id="open-delete-form" type="button" data-bs-toggle="modal" data-bs-target="#delete-category-dialog">
+                            <i class="bi bi-trash me-1"></i>Delete Product Category
+                        </button>
+                    <?php endif; ?>
+                    <button class="btn btn-primary" id="open-category-form" type="button" data-bs-toggle="modal" data-bs-target="#category-dialog">
+                        <i class="bi bi-plus-lg me-1"></i>Add Product Category
+                    </button>
+                </div>
             </div>
 
             <?php if ($error !== ''): ?>
@@ -198,6 +277,41 @@ while ($row = $result->fetch_assoc()) {
             </div>
         </div>
     </div>
+
+    <?php if (!$inventoryMode && $productCategories): ?>
+    <div class="modal fade" id="delete-category-dialog" tabindex="-1" aria-labelledby="delete-dialog-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <form method="post">
+                    <input type="hidden" name="action" value="delete_category">
+                    <div class="modal-header">
+                        <h3 class="modal-title fs-5" id="delete-dialog-title"><i class="bi bi-exclamation-triangle me-2 text-danger"></i>Delete Product Category</h3>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <label for="delete-ptc-Id" class="form-label">Category</label>
+                        <select id="delete-ptc-Id" class="form-select" name="ptc-Id" required>
+                            <option value="">Choose a category</option>
+                            <?php foreach ($productCategories as $category): ?>
+                                <?php $productCount = (int)$category['product-count']; ?>
+                                <option value="<?= e($category['ptc-Id']) ?>"<?= $productCount > 0 ? ' disabled' : '' ?>>
+                                    <?= e($category['ptc-Category']) ?>
+                                    (#<?= e($category['ptc-Id']) ?>, <?= $category['reccat-Id'] !== null ? 'Bakeshop' : 'External' ?>)
+                                    — <?= $productCount > 0 ? $productCount . ' product(s)' : 'empty' ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div class="form-text">Only empty categories can be deleted. Remove a category's products first.</div>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+                        <button class="btn btn-danger" type="submit"><i class="bi bi-trash me-1"></i>Delete</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
     <script>
