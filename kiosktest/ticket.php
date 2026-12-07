@@ -58,7 +58,7 @@ if (!$order) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CakeLab | Order Ticket</title>
-    <link rel="stylesheet" href="assets/kiosk.css?v=4">
+    <link rel="stylesheet" href="assets/kiosk.css?v=5">
     <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead('kiosk'); ?>
     <style>
         body {
@@ -117,7 +117,7 @@ if (!$order) {
         .order-ticket__actions a { background: #665a54; }
         @media print {
             body { min-height: auto; padding: 0; }
-            .order-ticket { width: 72mm; padding: 0; }
+            .order-ticket { width: 72mm; padding: 0; border: 0; box-shadow: none; }
             .order-ticket__actions { display: none; }
         }
     </style>

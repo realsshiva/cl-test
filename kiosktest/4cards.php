@@ -7,7 +7,7 @@ session_start();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CakeLab | Choose a Category</title>
-    <link rel="stylesheet" href="assets/kiosk.css?v=4">
+    <link rel="stylesheet" href="assets/kiosk.css?v=5">
     <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead('kiosk'); ?>
 </head>
 <body>

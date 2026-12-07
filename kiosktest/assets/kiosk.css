@@ -2,11 +2,46 @@
     box-sizing: border-box;
 }
 
+/* ==========================================================================
+   Kiosk palette: "white frosting"
+   A white canvas, cocoa text and CakeLab red used only where it matters
+   (primary buttons, prices, selected states, focus). Orange is decorative only.
+   Contrast: --k-red on white and white on --k-red are 4.98:1; --k-text-2 is 6.6:1;
+   --k-muted is 4.8:1.
+   ========================================================================== */
+:root {
+    --k-page: #ffffff;
+    --k-surface: #ffffff;
+    --k-cream: #fbf8f5;         /* photo wells, secondary panels */
+    --k-blush: #fff1ec;        /* selected / soft red tint */
+    --k-line: #f0e8e3;          /* hairline borders */
+    --k-line-strong: #e2d8d2;   /* control borders */
+
+    --k-ink: #29211e;
+    --k-text-2: #665a54;
+    --k-muted: #7d716b;
+
+    --k-red: #d92323;
+    --k-red-deep: #b51c1c;
+    --k-red-bright: #e5322d;
+    --k-orange: #ff914d;
+    --k-error: #9b3028;
+    --k-focus: var(--k-red);
+
+    --k-disabled-bg: #f1ece9;
+    --k-disabled-text: #9b918d;
+
+    --k-shadow: 74 44 30;       /* warm brown, used as rgb(var(--k-shadow) / a) */
+    --k-shadow-card: 0 1px 2px rgb(var(--k-shadow) / 5%), 0 0.75rem 2rem -1rem rgb(var(--k-shadow) / 18%);
+    --k-shadow-lift: 0 2px 4px rgb(var(--k-shadow) / 6%), 0 1.25rem 2.5rem -1rem rgb(var(--k-shadow) / 24%);
+    --k-shadow-red: 0 0.6rem 1.2rem -0.4rem rgb(217 35 35 / 38%);
+}
+
 body {
     min-height: 100vh;
     margin: 0;
-    background: linear-gradient(180deg, #ff3131 0%, #ff914d 100%);
-    color: #fff;
+    background: var(--k-page);
+    color: var(--k-ink);
     font-family: Inter, Manrope, Roboto, Arial, sans-serif;
 }
 
@@ -30,8 +65,10 @@ body {
     display: block;
     width: min(88vw, 34rem);
     height: 2.75rem;
-    object-fit: cover;
-    object-position: center;
+    /* branchName.png is white text: use it as a mask so it shows in brand red on white. */
+    background: var(--k-red);
+    -webkit-mask: url("branchName.png") center / cover no-repeat;
+    mask: url("branchName.png") center / cover no-repeat;
 }
 
 .landing__start {
@@ -41,8 +78,8 @@ body {
     align-items: center;
     justify-content: center;
     border-radius: 999px;
-    background: #fff;
-    color: #d92323;
+    background: linear-gradient(180deg, var(--k-red-bright) 0%, var(--k-red) 100%);
+    color: #fff;
     font-size: 1.25rem;
     font-weight: 700;
     text-decoration: none;
@@ -51,11 +88,11 @@ body {
 
 .landing__start:hover {
     transform: translateY(-2px);
-    box-shadow: 0 0.5rem 1.25rem rgb(112 24 24 / 20%);
+    box-shadow: 0 0.5rem 1.25rem rgb(var(--k-shadow) / 20%);
 }
 
 .landing__start:focus-visible {
-    outline: 3px solid #fff;
+    outline: 3px solid var(--k-focus);
     outline-offset: 4px;
 }
 
@@ -77,11 +114,12 @@ body {
     justify-content: space-between;
     gap: 1rem;
     padding: 1rem 1.25rem;
+    border: 1px solid var(--k-line);
     border-radius: 1rem;
-    background: #fff;
-    color: #29211e;
+    background: var(--k-surface);
+    color: var(--k-ink);
     text-decoration: none;
-    transition: transform 150ms ease, box-shadow 150ms ease;
+    transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
 }
 
 .category-card__copy {
@@ -96,7 +134,7 @@ body {
 }
 
 .category-card__subtitle {
-    color: #665a54;
+    color: var(--k-text-2);
     font-size: 0.9rem;
     line-height: 1.4;
 }
@@ -117,11 +155,11 @@ body {
 
 .category-card:hover {
     transform: translateY(-2px);
-    box-shadow: 0 0.5rem 1.25rem rgb(112 24 24 / 20%);
+    box-shadow: 0 0.5rem 1.25rem rgb(var(--k-shadow) / 20%);
 }
 
 .category-card:focus-visible {
-    outline: 3px solid #fff;
+    outline: 3px solid var(--k-focus);
     outline-offset: 3px;
 }
 
@@ -179,9 +217,9 @@ body {
     justify-content: center;
     gap: 0.85rem;
     padding: 1.25rem;
+    border: 1px solid var(--k-line);
     border-radius: 1.25rem;
-    background: rgb(255 255 255 / 96%);
-    box-shadow: 0 1rem 2.5rem rgb(112 24 24 / 18%);
+    background: var(--k-surface);
 }
 
 .cake-category-nav__back {
@@ -193,8 +231,8 @@ body {
     align-self: flex-start;
     margin-bottom: auto;
     border-radius: 50%;
-    background: #f4e8e4;
-    color: #d92323;
+    background: var(--k-blush);
+    color: var(--k-red);
     font-size: 1.6rem;
     font-weight: 700;
     line-height: 1;
@@ -208,10 +246,10 @@ body {
     justify-content: space-between;
     gap: 1rem;
     padding: 1rem 1.25rem;
-    border: 2px solid transparent;
+    border: 2px solid var(--k-line);
     border-radius: 1rem;
-    background: #fff4ef;
-    color: #29211e;
+    background: var(--k-cream);
+    color: var(--k-ink);
     font-size: 1.2rem;
     font-weight: 700;
     text-decoration: none;
@@ -220,25 +258,26 @@ body {
 
 .cake-category-nav__card:hover {
     transform: translateX(4px);
-    border-color: #ff914d;
-    box-shadow: 0 0.5rem 1.25rem rgb(112 24 24 / 12%);
+    border-color: rgb(217 35 35 / 35%);
+    background: var(--k-surface);
+    box-shadow: 0 0.5rem 1.25rem rgb(var(--k-shadow) / 12%);
 }
 
 .cake-category-nav__card:focus-visible,
 .cake-category-nav__back:focus-visible {
-    outline: 3px solid #d92323;
+    outline: 3px solid var(--k-focus);
     outline-offset: 3px;
 }
 
 .cake-category-nav__arrow {
-    color: #d92323;
+    color: var(--k-red);
     font-size: 2rem;
     line-height: 1;
 }
 
 .cake-category-nav__error {
     margin: auto;
-    color: #7d4a43;
+    color: var(--k-text-2);
     text-align: center;
 }
 
@@ -250,7 +289,7 @@ body {
 }
 
 .cake-category-stage__mark {
-    color: rgb(255 255 255 / 28%);
+    color: rgb(217 35 35 / 10%);
     font-size: clamp(3rem, 8vw, 7rem);
     font-weight: 800;
     letter-spacing: -0.04em;
@@ -290,7 +329,7 @@ body {
 
 .cake-item-header h1 {
     margin: 0;
-    color: #fff;
+    color: var(--k-ink);
     font-size: clamp(1.75rem, 4vw, 2.75rem);
 }
 
@@ -302,8 +341,8 @@ body {
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-    background: #fff;
-    color: #d92323;
+    background: var(--k-blush);
+    color: var(--k-red);
     font-size: 1.6rem;
     font-weight: 700;
     line-height: 1;
@@ -312,7 +351,7 @@ body {
 
 .cake-item-header__back:focus-visible,
 .cake-item-card:focus-visible {
-    outline: 3px solid #fff;
+    outline: 3px solid var(--k-focus);
     outline-offset: 3px;
 }
 
@@ -325,17 +364,19 @@ body {
 .cake-item-card {
     min-height: 21rem;
     overflow: hidden;
+    border: 1px solid var(--k-line);
     border-radius: 1.25rem;
-    background: #fff;
-    color: #29211e;
+    background: var(--k-surface);
+    color: var(--k-ink);
     text-decoration: none;
-    box-shadow: 0 0.75rem 1.75rem rgb(112 24 24 / 14%);
+    box-shadow: var(--k-shadow-card);
     transition: transform 150ms ease, box-shadow 150ms ease;
 }
 
 .cake-item-card:hover {
     transform: translateY(-4px);
-    box-shadow: 0 1rem 2.25rem rgb(112 24 24 / 22%);
+    border-color: rgb(217 35 35 / 25%);
+    box-shadow: var(--k-shadow-lift);
 }
 
 .cake-item-card__photo {
@@ -343,13 +384,13 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #f1eeec;
+    background: var(--k-cream);
 }
 
 .cake-item-card__photo span {
     width: 5.25rem;
     height: 5.25rem;
-    border: 3px solid #ddd5d1;
+    border: 3px solid var(--k-line-strong);
     border-radius: 50%;
 }
 
@@ -370,7 +411,7 @@ body {
 
 .cake-item-card__copy p {
     margin: 0;
-    color: #d92323;
+    color: var(--k-red);
     font-size: 1.05rem;
     font-weight: 800;
 }
@@ -378,7 +419,7 @@ body {
 .cake-item-page__message {
     width: 100%;
     margin: 8rem auto 0;
-    color: #fff;
+    color: var(--k-text-2);
     text-align: center;
 }
 
@@ -426,9 +467,10 @@ body {
 .cake-detail-product,
 .cake-detail-info {
     overflow: hidden;
+    border: 1px solid var(--k-line);
     border-radius: 1.25rem;
-    background: #fff;
-    color: #29211e;
+    background: var(--k-surface);
+    color: var(--k-ink);
 }
 
 .cake-detail-product {
@@ -440,13 +482,13 @@ body {
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #f1eeec;
+    background: var(--k-cream);
 }
 
 .cake-detail-product__photo span {
     width: 8rem;
     height: 8rem;
-    border: 3px solid #ddd5d1;
+    border: 3px solid var(--k-line-strong);
     border-radius: 50%;
 }
 
@@ -456,7 +498,7 @@ body {
 
 .cake-detail-product__eyebrow {
     margin: 0 0 0.35rem;
-    color: #8a7d77;
+    color: var(--k-muted);
     font-size: 0.85rem;
     font-weight: 700;
     text-transform: uppercase;
@@ -469,7 +511,7 @@ body {
 
 .cake-detail-product__price {
     margin: 0.75rem 0 0;
-    color: #d92323;
+    color: var(--k-red);
     font-size: 1.35rem;
     font-weight: 800;
 }
@@ -488,7 +530,7 @@ body {
 
 .cake-detail-section p {
     margin: 0;
-    color: #665a54;
+    color: var(--k-text-2);
     line-height: 1.45;
 }
 
@@ -501,22 +543,22 @@ body {
 .cake-detail-size {
     min-height: 3.25rem;
     padding: 0.75rem 1rem;
-    border: 2px solid #ded4cf;
+    border: 2px solid var(--k-line-strong);
     border-radius: 999px;
     background: #fff;
-    color: #29211e;
+    color: var(--k-ink);
     cursor: pointer;
     font-weight: 700;
 }
 
 .cake-detail-size.is-selected {
-    border-color: #d92323;
-    background: #fff1ec;
-    color: #d92323;
+    border-color: var(--k-red);
+    background: var(--k-blush);
+    color: var(--k-red);
 }
 
 .cake-detail-size:focus-visible {
-    outline: 3px solid #ff914d;
+    outline: 3px solid var(--k-focus);
     outline-offset: 2px;
 }
 
@@ -525,7 +567,7 @@ body {
     min-height: 3.25rem;
     display: flex;
     align-items: center;
-    border: 2px solid #ded4cf;
+    border: 2px solid var(--k-line-strong);
     border-radius: 999px;
     overflow: hidden;
 }
@@ -535,25 +577,25 @@ body {
     height: 3.25rem;
     border: 0;
     background: #fff;
-    color: #d92323;
+    color: var(--k-red);
     cursor: pointer;
     font-size: 1.35rem;
     font-weight: 700;
 }
 
 .cake-detail-quantity__control button:disabled {
-    color: #9b918d;
+    color: var(--k-disabled-text);
     cursor: not-allowed;
 }
 
 .cake-detail-quantity__control button:focus-visible {
-    outline: 3px solid #ff914d;
+    outline: 3px solid var(--k-focus);
     outline-offset: -3px;
 }
 
 .cake-detail-quantity__control output {
     min-width: 2.5rem;
-    color: #29211e;
+    color: var(--k-ink);
     font-weight: 700;
     text-align: center;
 }
@@ -576,7 +618,7 @@ body {
 }
 
 .cake-detail-dimension strong {
-    color: #d92323;
+    color: var(--k-red);
 }
 
 .cake-detail-dimension__image {
@@ -616,7 +658,7 @@ body {
 }
 
 .cake-detail-pax strong {
-    color: #d92323;
+    color: var(--k-red);
 }
 
 .cake-detail-footer {
@@ -642,19 +684,20 @@ body {
 }
 
 .cake-detail-footer__back {
-    background: #fff;
-    color: #d92323;
+    box-shadow: inset 0 0 0 2px var(--k-line-strong);
+    background: var(--k-surface);
+    color: var(--k-ink);
 }
 
 .cake-detail-footer__cart {
-    background: #d92323;
+    background: linear-gradient(180deg, var(--k-red-bright) 0%, var(--k-red) 100%);
     color: #fff;
     cursor: pointer;
 }
 
 .cake-detail-footer__cart:disabled {
-    background: #e9e2df;
-    color: #9b918d;
+    background: var(--k-disabled-bg);
+    color: var(--k-disabled-text);
     cursor: not-allowed;
     opacity: 0.85;
 }
@@ -675,9 +718,10 @@ body {
     justify-content: space-between;
     gap: 1rem;
     padding: 0.75rem max(1rem, calc((100vw - 74rem) / 2));
-    background: #fff;
-    color: #29211e;
-    box-shadow: 0 -0.5rem 1.5rem rgb(112 24 24 / 16%);
+    border-top: 1px solid var(--k-line);
+    background: var(--k-surface);
+    color: var(--k-ink);
+    box-shadow: 0 -0.75rem 2rem -0.75rem rgb(var(--k-shadow) / 18%);
 }
 
 .kiosk-cart-footer__summary {
@@ -688,7 +732,7 @@ body {
 }
 
 .kiosk-cart-footer__summary strong {
-    color: #d92323;
+    color: var(--k-red);
     font-size: 1.1rem;
 }
 
@@ -702,7 +746,7 @@ body {
     padding: 0.75rem 1.25rem;
     border: 0;
     border-radius: 999px;
-    background: #d92323;
+    background: var(--k-red);
     color: #fff;
     font: inherit;
     font-weight: 800;
@@ -739,7 +783,7 @@ body {
 }
 
 .kiosk-cart-page__header a {
-    color: #fff;
+    color: var(--k-red);
     font-weight: 700;
 }
 
@@ -747,13 +791,14 @@ body {
 .kiosk-cart-empty {
     margin: 0 0 1rem;
     padding: 1rem;
+    border: 1px solid var(--k-line);
     border-radius: 0.75rem;
-    background: #fff;
-    color: #29211e;
+    background: var(--k-cream);
+    color: var(--k-ink);
 }
 
 .kiosk-cart-message--error {
-    color: #9b3028;
+    color: var(--k-error);
 }
 
 .kiosk-cart-items {
@@ -763,9 +808,10 @@ body {
 
 .kiosk-cart-item {
     padding: 1.25rem;
+    border: 1px solid var(--k-line);
     border-radius: 1rem;
-    background: #fff;
-    color: #29211e;
+    background: var(--k-surface);
+    color: var(--k-ink);
 }
 
 .kiosk-cart-item__top h2 {
@@ -786,23 +832,23 @@ body {
 .kiosk-cart-quantity button {
     width: 2.5rem;
     height: 2.5rem;
-    border: 1px solid #ded4cf;
+    border: 1px solid var(--k-line-strong);
     border-radius: 50%;
     background: #fff;
-    color: #d92323;
+    color: var(--k-red);
     font-size: 1.25rem;
     font-weight: 700;
     cursor: pointer;
 }
 
 .kiosk-cart-quantity button:disabled {
-    color: #9b918d;
+    color: var(--k-disabled-text);
     cursor: not-allowed;
 }
 
 .kiosk-cart-quantity output {
     min-width: 1.5rem;
-    color: #29211e;
+    color: var(--k-ink);
     font-weight: 700;
     text-align: center;
 }
@@ -813,7 +859,7 @@ body {
     gap: 1rem;
     margin: 1rem 0;
     padding-top: 0.75rem;
-    border-top: 1px solid #eee5e1;
+    border-top: 1px solid var(--k-line);
 }
 
 .kiosk-cart-item__prices p,
@@ -828,10 +874,10 @@ body {
 .kiosk-cart-item__remove {
     min-height: 2.5rem;
     padding: 0.5rem 1rem;
-    border: 1px solid #d92323;
+    border: 1px solid var(--k-red);
     border-radius: 999px;
     background: #fff;
-    color: #d92323;
+    color: var(--k-red);
     font: inherit;
     font-weight: 700;
     cursor: pointer;
@@ -842,9 +888,10 @@ body {
     gap: 0.75rem;
     margin-top: 1.5rem;
     padding: 1.25rem;
+    border: 1px solid var(--k-line);
     border-radius: 1rem;
-    background: #fff;
-    color: #29211e;
+    background: var(--k-cream);
+    color: var(--k-ink);
     font-size: 1.1rem;
 }
 
@@ -861,13 +908,14 @@ body {
 }
 
 .kiosk-cart-actions a {
-    background: #fff;
-    color: #d92323;
+    box-shadow: inset 0 0 0 2px var(--k-line-strong);
+    background: var(--k-surface);
+    color: var(--k-ink);
 }
 
 .kiosk-cart-actions button:disabled {
-    background: #e9e2df;
-    color: #9b918d;
+    background: var(--k-disabled-bg);
+    color: var(--k-disabled-text);
     cursor: not-allowed;
 }
 
@@ -1017,7 +1065,7 @@ body {
 
 .cake-detail-page__message {
     margin: auto;
-    color: #fff;
+    color: var(--k-text-2);
     text-align: center;
 }
 
@@ -1043,8 +1091,8 @@ body {
 }
 
 .cake-category-nav__card.is-selected {
-    border-color: #d92323;
-    background: #fff1ec;
+    border-color: var(--k-red);
+    background: var(--k-blush);
 }
 
 @media (max-width: 820px) {
@@ -1096,8 +1144,8 @@ body {
     margin-left: 0.4rem;
     padding: 0.15rem 0.6rem;
     border-radius: 999px;
-    background: #eee5e1;
-    color: #665a54;
+    background: var(--k-line);
+    color: var(--k-text-2);
     font-size: 0.72rem;
     font-weight: 700;
     letter-spacing: 0.02em;
@@ -1132,16 +1180,16 @@ body {
     list-style: none;
     display: grid;
     gap: 0.2rem;
-    color: #665a54;
+    color: var(--k-text-2);
     font-size: 0.88rem;
 }
 .kiosk-cart-item__quote strong {
-    color: #d92323;
+    color: var(--k-red);
 }
 .kiosk-cart-summary__note {
     flex-basis: 100%;
     margin: 0.35rem 0 0;
-    color: #665a54;
+    color: var(--k-text-2);
     font-size: 0.85rem;
 }
 
@@ -1156,12 +1204,26 @@ body {
     font-family: "Inter", Manrope, Roboto, Arial, sans-serif;
     /* Show sizes such as 6x2.5 exactly as entered (Inter would draw 6×2.5). */
     font-feature-settings: "calt" 0;
+    /* White, with a faint warm blush in two corners. */
     background:
-        radial-gradient(60rem 32rem at 8% -12%, rgb(255 255 255 / 20%), transparent 60%),
-        radial-gradient(52rem 34rem at 108% 112%, rgb(255 222 180 / 38%), transparent 62%),
-        linear-gradient(180deg, #ff3131 0%, #ff914d 100%);
+        radial-gradient(48rem 28rem at 105% -10%, rgb(255 145 77 / 9%), transparent 65%),
+        radial-gradient(44rem 30rem at -8% 110%, rgb(229 50 45 / 5%), transparent 65%),
+        var(--k-page);
     background-attachment: fixed;
     -webkit-font-smoothing: antialiased;
+}
+
+/* A thin brand ribbon along the top of every kiosk screen. */
+body::before {
+    content: "";
+    position: fixed;
+    z-index: 40;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 0.35rem;
+    background: linear-gradient(90deg, var(--k-red-bright) 0%, var(--k-orange) 100%);
+    pointer-events: none;
 }
 
 /* ---------- Display type ---------- */
@@ -1184,7 +1246,7 @@ body {
 .kiosk-cart-page__header h1,
 .kiosk-counter-head h1 {
     line-height: 1.05;
-    text-shadow: 0 2px 0 rgb(140 24 14 / 18%);
+    color: var(--k-ink);
 }
 
 .category-card__title {
@@ -1197,19 +1259,19 @@ body {
 }
 
 .cake-category-stage__mark {
-    color: rgb(255 255 255 / 30%);
+    color: rgb(217 35 35 / 10%);
     letter-spacing: 0.01em;
 }
 
 /* ---------- Landing: an inviting Start button ---------- */
 .landing__logo {
-    filter: drop-shadow(0 1rem 1.5rem rgb(140 24 14 / 22%));
+    filter: drop-shadow(0 0.75rem 1.25rem rgb(var(--k-shadow) / 14%));
 }
 
 .landing__start {
     min-width: 14rem;
     font-size: 1.6rem;
-    box-shadow: 0 0.75rem 1.75rem -0.5rem rgb(140 24 14 / 40%);
+    box-shadow: 0 0.75rem 1.75rem -0.5rem rgb(217 35 35 / 45%);
     animation: kiosk-breathe 2.8s ease-in-out infinite;
 }
 
@@ -1218,8 +1280,8 @@ body {
 }
 
 @keyframes kiosk-breathe {
-    0%, 100% { box-shadow: 0 0.75rem 1.75rem -0.5rem rgb(140 24 14 / 40%), 0 0 0 0 rgb(255 255 255 / 45%); }
-    50% { box-shadow: 0 0.75rem 1.75rem -0.5rem rgb(140 24 14 / 40%), 0 0 0 0.9rem rgb(255 255 255 / 0%); }
+    0%, 100% { box-shadow: 0 0.75rem 1.75rem -0.5rem rgb(217 35 35 / 45%), 0 0 0 0 rgb(229 50 45 / 30%); }
+    50% { box-shadow: 0 0.75rem 1.75rem -0.5rem rgb(217 35 35 / 45%), 0 0 0 1rem rgb(229 50 45 / 0%); }
 }
 
 /* ---------- Category menu header ---------- */
@@ -1228,7 +1290,7 @@ body {
     align-items: center;
     gap: 1.1rem;
     margin-bottom: 0.75rem;
-    color: #fff;
+    color: var(--k-ink);
 }
 
 .kiosk-brand__mark {
@@ -1237,9 +1299,10 @@ body {
     flex: 0 0 auto;
     display: grid;
     place-items: center;
+    border: 1px solid var(--k-line);
     border-radius: 1.35rem;
-    background: #fff;
-    box-shadow: 0 0.9rem 1.8rem -0.6rem rgb(140 24 14 / 45%);
+    background: var(--k-surface);
+    box-shadow: var(--k-shadow-card);
 }
 
 .kiosk-brand__mark img {
@@ -1260,14 +1323,13 @@ body {
     font-weight: 700;
     letter-spacing: 0.16em;
     text-transform: uppercase;
-    opacity: 0.92;
+    color: var(--k-red);
 }
 
 .kiosk-brand__title {
     margin: 0;
     font-size: clamp(1.75rem, 3.6vw, 2.7rem);
     line-height: 1.05;
-    text-shadow: 0 2px 0 rgb(140 24 14 / 18%);
 }
 
 /* ---------- Surfaces: soft, warm depth ---------- */
@@ -1280,7 +1342,7 @@ body {
 .kiosk-cart-summary,
 .kiosk-cart-empty,
 .kiosk-counter-panel {
-    box-shadow: 0 1.25rem 2.5rem -1.25rem rgb(120 20 10 / 38%), 0 0.2rem 0.6rem rgb(120 20 10 / 8%);
+    box-shadow: var(--k-shadow-card);
 }
 
 .category-card {
@@ -1288,17 +1350,34 @@ body {
 }
 
 .category-card:not(.category-card--soon):hover {
-    box-shadow: 0 1.6rem 3rem -1.2rem rgb(120 20 10 / 48%), 0 0.25rem 0.75rem rgb(120 20 10 / 10%);
+    border-color: rgb(217 35 35 / 25%);
+    box-shadow: var(--k-shadow-lift);
 }
 
 .category-card--soon {
+    border-style: dashed;
+    border-color: var(--k-line-strong);
+    background: var(--k-cream);
     box-shadow: none;
+}
+
+/* Kiosk counter panels (posk/kcounter.php) and the order ticket sit on white too. */
+.kiosk-counter-panel {
+    border: 1px solid var(--k-line);
+}
+
+@media screen {
+    .order-ticket {
+        border: 1px solid var(--k-line-strong);
+        border-radius: 0.75rem;
+        box-shadow: var(--k-shadow-card);
+    }
 }
 
 /* ---------- Bottom order bar ---------- */
 .kiosk-cart-footer {
     border-radius: 1.5rem 1.5rem 0 0;
-    background: rgb(255 255 255 / 95%);
+    background: rgb(255 255 255 / 94%);
     -webkit-backdrop-filter: saturate(1.4) blur(12px);
     backdrop-filter: saturate(1.4) blur(12px);
 }
@@ -1312,7 +1391,15 @@ body {
 .kiosk-cart-footer a,
 .kiosk-cart-actions button:not(:disabled),
 .cake-detail-footer__cart:not(:disabled) {
-    box-shadow: 0 0.6rem 1.2rem -0.35rem rgb(217 35 35 / 50%);
+    background: linear-gradient(180deg, var(--k-red-bright) 0%, var(--k-red) 100%);
+    box-shadow: var(--k-shadow-red);
+}
+
+.kiosk-cart-footer a:hover,
+.kiosk-cart-actions button:not(:disabled):hover,
+.cake-detail-footer__cart:not(:disabled):hover,
+.landing__start:hover {
+    background: var(--k-red-deep);
 }
 
 @media (prefers-reduced-motion: reduce) {

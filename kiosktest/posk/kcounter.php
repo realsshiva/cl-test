@@ -480,7 +480,7 @@ foreach ($counterItems as $item) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CakeLab | Kiosk Counter</title>
-    <link rel="stylesheet" href="../assets/kiosk.css?v=4">
+    <link rel="stylesheet" href="../assets/kiosk.css?v=5">
     <?php require_once __DIR__ . '/../../assets/brand_head.php'; clBrandHead('kiosk'); ?>
     <style>
         .kiosk-counter-page { width: min(100%, 90rem); margin: 0 auto; padding: 1.5rem; }
@@ -523,7 +523,7 @@ foreach ($counterItems as $item) {
         .kiosk-change { margin: 0; font-weight: 700; }
         .kiosk-counter-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
         .kiosk-counter-head h1 { margin: 0; }
-        .kiosk-counter-head a { display: inline-flex; align-items: center; min-height: 2.6rem; padding: .5rem 1.1rem; border-radius: 999px; background: #fff; color: #d92323; font-weight: 700; text-decoration: none; }
+        .kiosk-counter-head a { display: inline-flex; align-items: center; min-height: 2.6rem; padding: .5rem 1.1rem; border-radius: 999px; background: #fff; box-shadow: inset 0 0 0 2px #e2d8d2; color: #d92323; font-weight: 700; text-decoration: none; }
         .kiosk-counter-success { padding: .9rem; border-radius: .65rem; background: #e9f7ef; color: #1d5e3a; font-weight: 600; }
         .kiosk-counter-tag { display: inline-block; margin-left: .35rem; padding: .1rem .5rem; border-radius: 999px; background: #fde7d9; color: #a5411d; font-size: .75rem; font-weight: 700; vertical-align: middle; }
         .kiosk-pending-order .kiosk-counter-tag { margin: 0; }
