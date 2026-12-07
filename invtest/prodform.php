@@ -149,13 +149,9 @@ if ($isLoaded) {
                 </nav>
             </div>
 
-            <?php if ($error !== ''): ?>
-                <div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?></div>
-            <?php endif; ?>
-
             <div class="card border-0 shadow-sm mb-4">
                 <div class="card-body">
-                    <form method="get" action="prodform.php">
+                    <form id="production-selection" method="get" action="prodform.php">
                         <input type="hidden" name="action" value="load">
                         <div class="row g-3">
                             <div class="col-12 col-md-6">
@@ -191,12 +187,19 @@ if ($isLoaded) {
                                 <input id="batch-quantity" class="form-control" name="batch-quantity" type="number" min="1" step="1" value="<?php echo $batchQuantity > 0 ? e($batchQuantity) : ''; ?>" required>
                             </div>
                         </div>
-                        <div class="mt-3">
+                        <!-- Fallback without JavaScript; the page script loads the ingredients live and hides this. -->
+                        <div class="mt-3" id="load-button-row">
                             <button class="btn btn-primary" type="submit"><i class="bi bi-arrow-down-circle me-1"></i>Load</button>
                         </div>
                     </form>
                 </div>
             </div>
+
+            <!-- Replaced in place by the page script whenever the selection changes. -->
+            <div id="production-results" aria-live="polite">
+            <?php if ($error !== ''): ?>
+                <div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?></div>
+            <?php endif; ?>
 
             <?php if ($isLoaded && $error === ''): ?>
                 <div class="card border-0 shadow-sm">
@@ -233,6 +236,7 @@ if ($isLoaded) {
                     </div>
                 </div>
             <?php endif; ?>
+            </div>
         </div>
     </main>
 
@@ -249,11 +253,91 @@ if ($isLoaded) {
             if (select.selectedOptions[0] && select.selectedOptions[0].hidden) select.value = '';
         }
 
+        // ---------- Live loading ----------
+        // Whenever the selection is complete, fetch this page with the same query and swap in its
+        // #production-results, so the ingredients update without pressing Load or reloading the page.
+        const form = document.getElementById('production-selection');
+        const quantity = document.getElementById('batch-quantity');
+        const results = document.getElementById('production-results');
+        let pendingRequest = null;
+        let quantityTimer = 0;
+
+        document.getElementById('load-button-row').hidden = true;
+
+        // A product with a single variant (e.g. "Standard") needs no extra click.
+        function selectOnlyVariant() {
+            const visible = Array.from(variant.options).filter((option, index) => index > 0 && !option.hidden);
+            if (variant.value === '' && visible.length === 1) {
+                variant.value = visible[0].value;
+            }
+        }
+
+        function selectionIsComplete() {
+            const amount = Number(quantity.value);
+            return category.value !== '' && recipe.value !== '' && variant.value !== ''
+                && quantity.value !== '' && Number.isInteger(amount) && amount >= 1;
+        }
+
+        async function loadIngredients() {
+            if (pendingRequest) pendingRequest.abort();
+            if (!selectionIsComplete()) {
+                results.innerHTML = '';
+                history.replaceState(null, '', 'prodform.php');
+                return;
+            }
+
+            const url = 'prodform.php?' + new URLSearchParams(new FormData(form)).toString();
+            const request = new AbortController();
+            pendingRequest = request;
+            results.setAttribute('aria-busy', 'true');
+            results.style.opacity = '0.6';
+            try {
+                const response = await fetch(url, {signal: request.signal, headers: {'Accept': 'text/html'}});
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const fresh = page.getElementById('production-results');
+                if (!fresh) throw new Error('No results in the response');
+                results.innerHTML = fresh.innerHTML;
+                history.replaceState(null, '', url); // A refresh or a shared link shows the same selection.
+            } catch (error) {
+                if (error.name === 'AbortError') return; // A newer selection replaced this request.
+                results.innerHTML = '<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-octagon me-2"></i>'
+                    + 'The ingredients could not be loaded. Please try again.</div>';
+            } finally {
+                if (pendingRequest === request) { // Only the latest request clears the busy state.
+                    pendingRequest = null;
+                    results.removeAttribute('aria-busy');
+                    results.style.opacity = '';
+                }
+            }
+        }
+
+        function selectionChanged() {
+            selectOnlyVariant();
+            if (variant.value !== '' && quantity.value === '') quantity.value = '1';
+            loadIngredients();
+        }
+
         category.addEventListener('change', () => {
             filterOptions(recipe, 'category', category.value);
             filterOptions(variant, 'recipe', recipe.value);
+            selectionChanged();
         });
-        recipe.addEventListener('change', () => filterOptions(variant, 'recipe', recipe.value));
+        recipe.addEventListener('change', () => {
+            filterOptions(variant, 'recipe', recipe.value);
+            selectionChanged();
+        });
+        variant.addEventListener('change', selectionChanged);
+        quantity.addEventListener('input', () => {
+            window.clearTimeout(quantityTimer);
+            quantityTimer = window.setTimeout(loadIngredients, 300);
+        });
+        form.addEventListener('submit', (event) => {
+            event.preventDefault(); // Enter in the quantity box loads live too.
+            window.clearTimeout(quantityTimer);
+            loadIngredients();
+        });
+
         filterOptions(recipe, 'category', category.value);
         filterOptions(variant, 'recipe', recipe.value);
     </script>
