@@ -16,18 +16,29 @@ function dashboardUrl(array $parameters): string
 	return 'dashboard.php?' . http_build_query($parameters);
 }
 
+// Completed orders and net revenue across every channel that records sales:
+// PoS-Retail (m11.1-transaction_master) and PoS-Kiosk (m14.3-kiosktransaction_master).
 function dashboardSalesMetrics(mysqli $conn, string $startDateTime, string $endDateTime): array
 {
 	$query = $conn->prepare(
 		'SELECT COUNT(*) AS `orders`,
-		        COALESCE(SUM(`tm-AmountDue`), 0) AS `netRevenue`
-		 FROM `m11.1-transaction_master`
-		 WHERE `tm-TransactionDate` >= ?
-		   AND `tm-TransactionDate` < ?
-		   AND `tm-Status` = ?'
+		        COALESCE(SUM(`amount`), 0) AS `netRevenue`
+		 FROM (
+		     SELECT `tm-AmountDue` AS `amount`
+		     FROM `m11.1-transaction_master`
+		     WHERE `tm-TransactionDate` >= ? AND `tm-TransactionDate` < ? AND `tm-Status` = ?
+		     UNION ALL
+		     SELECT `ktm-AmountDue`
+		     FROM `m14.3-kiosktransaction_master`
+		     WHERE `ktm-TransactionDate` >= ? AND `ktm-TransactionDate` < ? AND `ktm-Status` = ?
+		 ) AS `sales`'
 	);
 	$completedStatus = 'Completed';
-	$query->bind_param('sss', $startDateTime, $endDateTime, $completedStatus);
+	$query->bind_param(
+		'ssssss',
+		$startDateTime, $endDateTime, $completedStatus,
+		$startDateTime, $endDateTime, $completedStatus
+	);
 	$query->execute();
 	$metrics = $query->get_result()->fetch_assoc();
 	$query->close();
@@ -141,7 +152,10 @@ $trendChannels = [
 	'PoS-B2B' => ['color' => '#d18b21'],
 ];
 $shareTotals = ['PoS-Retail' => 0.0, 'PoS-Kiosk' => 0.0, 'PoS-B2B' => 0.0];
+$kioskTrendBuckets = [];
 $topItems = [];
+$topKioskItems = [];
+$kioskQueue = 0;
 $recentTransactions = [];
 $todayMetrics = ['orders' => 0, 'netRevenue' => 0.0];
 $weekMetrics = ['orders' => 0, 'netRevenue' => 0.0];
@@ -169,6 +183,40 @@ if ($loadError === '') {
 			throw new RuntimeException('The database did not return revenue share totals.');
 		}
 		$shareTotals['PoS-Retail'] = (float)$shareResult['netRevenue'];
+
+		$kioskShareQuery = $conn->prepare(
+			'SELECT COALESCE(SUM(`ktm-AmountDue`), 0) AS `netRevenue`
+			 FROM `m14.3-kiosktransaction_master`
+			 WHERE `ktm-TransactionDate` >= ?
+			   AND `ktm-TransactionDate` < ?
+			   AND `ktm-Status` = ?'
+		);
+		$kioskShareQuery->bind_param('sss', $shareStartDateTime, $shareEndDateTime, $completedStatus);
+		$kioskShareQuery->execute();
+		$kioskShareResult = $kioskShareQuery->get_result()->fetch_assoc();
+		$kioskShareQuery->close();
+		if (!$kioskShareResult || !isset($kioskShareResult['netRevenue'])) {
+			throw new RuntimeException('The database did not return kiosk revenue share totals.');
+		}
+		$shareTotals['PoS-Kiosk'] = (float)$kioskShareResult['netRevenue'];
+
+		$kioskTrendFormat = $trendMode === 'week' ? '%Y-%m-%d' : '%Y-%m-01';
+		$kioskTrendQuery = $conn->prepare(
+			'SELECT DATE_FORMAT(`ktm-TransactionDate`, ?) AS `bucket`,
+			        COALESCE(SUM(`ktm-AmountDue`), 0) AS `netRevenue`
+			 FROM `m14.3-kiosktransaction_master`
+			 WHERE `ktm-TransactionDate` >= ?
+			   AND `ktm-TransactionDate` < ?
+			   AND `ktm-Status` = ?
+			 GROUP BY `bucket`'
+		);
+		$kioskTrendQuery->bind_param('ssss', $kioskTrendFormat, $trendStartDateTime, $trendEndDateTime, $completedStatus);
+		$kioskTrendQuery->execute();
+		$kioskTrendResult = $kioskTrendQuery->get_result();
+		while ($row = $kioskTrendResult->fetch_assoc()) {
+			$kioskTrendBuckets[(string)$row['bucket']] = (float)$row['netRevenue'];
+		}
+		$kioskTrendQuery->close();
 
 		$bucketExpression = $trendMode === 'week'
 			? 'DATE_FORMAT(`tm-TransactionDate`, \'%Y-%m-%d\')'
@@ -200,7 +248,7 @@ if ($loadError === '') {
 					'fullLabel' => $bucketDate->format('l, M j'),
 					'values' => [
 						'PoS-Retail' => $trendBuckets[$bucketKey] ?? 0.0,
-						'PoS-Kiosk' => 0.0,
+						'PoS-Kiosk' => $kioskTrendBuckets[$bucketKey] ?? 0.0,
 						'PoS-B2B' => 0.0,
 					],
 				];
@@ -213,7 +261,7 @@ if ($loadError === '') {
 					'fullLabel' => $bucketDate->format('F Y'),
 					'values' => [
 						'PoS-Retail' => $trendBuckets[$bucketKey] ?? 0.0,
-						'PoS-Kiosk' => 0.0,
+						'PoS-Kiosk' => $kioskTrendBuckets[$bucketKey] ?? 0.0,
 						'PoS-B2B' => 0.0,
 					],
 				];
@@ -243,12 +291,51 @@ if ($loadError === '') {
 		}
 		$topItemsQuery->close();
 
-		$recentQuery = $conn->query(
-			'SELECT `tm-InvoiceNo`, `tm-TransactionDate`, `tm-AmountDue`,
-			        `tm-Status`, `tm-PaymentMode`
-			 FROM `m11.1-transaction_master`
-			 ORDER BY `tm-TransactionDate` DESC, `tm-TransactionId` DESC
+		$topKioskItemsQuery = $conn->prepare(
+			'SELECT i.`kci-ProductName`, SUM(i.`kci-Quantity`) AS `quantitySold`
+			 FROM `m14.2-kioskcart_item` i
+			 JOIN `m14.3-kiosktransaction_master` t
+			   ON t.`kcm-OrderId` = i.`kcm-OrderId`
+			 WHERE t.`ktm-TransactionDate` >= ?
+			   AND t.`ktm-TransactionDate` < ?
+			   AND t.`ktm-Status` = ?
+			 GROUP BY i.`kci-ProductName`
+			 ORDER BY `quantitySold` DESC, i.`kci-ProductName` ASC
 			 LIMIT 5'
+		);
+		$topKioskItemsQuery->bind_param('sss', $shareStartDateTime, $shareEndDateTime, $completedStatus);
+		$topKioskItemsQuery->execute();
+		$topKioskItemsResult = $topKioskItemsQuery->get_result();
+		while ($item = $topKioskItemsResult->fetch_assoc()) {
+			$topKioskItems[] = [
+				'name' => (string)$item['kci-ProductName'],
+				'quantity' => (int)$item['quantitySold'],
+			];
+		}
+		$topKioskItemsQuery->close();
+
+		$kioskQueueResult = $conn->query(
+			"SELECT COUNT(*) AS `pending`
+			 FROM `m14-kioskcart_master`
+			 WHERE `kcm-OrderStatus` = 'Payment Pending'"
+		);
+		$kioskQueue = (int)$kioskQueueResult->fetch_assoc()['pending'];
+		$kioskQueueResult->free();
+
+		// Latest five across PoS-Retail and PoS-Kiosk.
+		$recentQuery = $conn->query(
+			"SELECT `channel`, `tm-InvoiceNo`, `tm-TransactionDate`, `tm-AmountDue`, `tm-Status`, `tm-PaymentMode`
+			 FROM (
+			     SELECT 'PoS-Retail' AS `channel`, `tm-TransactionId` AS `id`, `tm-InvoiceNo`, `tm-TransactionDate`,
+			            `tm-AmountDue`, `tm-Status`, `tm-PaymentMode`
+			     FROM `m11.1-transaction_master`
+			     UNION ALL
+			     SELECT 'PoS-Kiosk', `ktm-TransactionId`, `ktm-InvoiceNo`, `ktm-TransactionDate`,
+			            `ktm-AmountDue`, `ktm-Status`, `ktm-PaymentMode`
+			     FROM `m14.3-kiosktransaction_master`
+			 ) AS `feed`
+			 ORDER BY `tm-TransactionDate` DESC, `id` DESC
+			 LIMIT 5"
 		);
 		while ($transaction = $recentQuery->fetch_assoc()) {
 			$recentTransactions[] = $transaction;
@@ -418,9 +505,10 @@ $currentDateTimeAttribute = $currentDateTime->format(DateTimeInterface::ATOM);
 								<span class="icon-tile bg-warning-subtle text-warning-emphasis"><i class="bi bi-display"></i></span>
 								<div class="min-w-0">
 									<h2 class="stat-label mb-1">Kiosk Queue</h2>
-									<p class="stat-value mb-0" aria-hidden="true">&nbsp;</p>
+									<p class="stat-value mb-0"><?= $loadError === '' ? e($kioskQueue) : '—' ?></p>
 								</div>
 							</div>
+							<p class="small text-body-secondary mt-2 mb-0">Kiosk orders waiting for payment at the counter</p>
 						</div>
 					</article>
 				</div>
@@ -550,17 +638,18 @@ $currentDateTimeAttribute = $currentDateTime->format(DateTimeInterface::ATOM);
 								</nav>
 							</div>
 						</div>
-						<div class="item-channel-panel" data-item-channel-panel="retail">
+						<?php foreach (['retail' => $topItems, 'kiosk' => $topKioskItems] as $itemChannel => $channelItems): ?>
+						<div class="item-channel-panel" data-item-channel-panel="<?= e($itemChannel) ?>" <?= $itemChannel !== 'retail' ? 'hidden' : '' ?>>
 							<?php if ($loadError !== ''): ?>
 								<div class="alert alert-danger mx-3" role="alert"><?= e($loadError) ?></div>
-							<?php elseif (!$topItems): ?>
+							<?php elseif (!$channelItems): ?>
 								<p class="text-center text-body-secondary py-4 mb-0"><i class="bi bi-inbox d-block fs-2 mb-2"></i>No completed item sales for this month.</p>
 							<?php else: ?>
 								<div class="table-responsive">
 									<table class="table table-hover align-middle mb-0">
 										<thead class="table-light"><tr><th scope="col">#</th><th scope="col">Item</th><th scope="col" class="text-end">Qty Sold</th></tr></thead>
 										<tbody>
-											<?php foreach ($topItems as $index => $item): ?>
+											<?php foreach ($channelItems as $index => $item): ?>
 												<tr>
 													<td class="text-body-secondary" style="width: 3rem;"><?= e($index + 1) ?></td>
 													<td class="fw-medium"><?= e($item['name']) ?></td>
@@ -572,7 +661,7 @@ $currentDateTimeAttribute = $currentDateTime->format(DateTimeInterface::ATOM);
 								</div>
 							<?php endif; ?>
 						</div>
-						<div class="item-channel-panel" data-item-channel-panel="kiosk" hidden></div>
+						<?php endforeach; ?>
 						<div class="item-channel-panel" data-item-channel-panel="b2b" hidden></div>
 					</section>
 				</div>
@@ -604,7 +693,7 @@ $currentDateTimeAttribute = $currentDateTime->format(DateTimeInterface::ATOM);
 												<span class="fw-semibold text-nowrap"><?= e(dashboardMoney($transaction['tm-AmountDue'])) ?></span>
 											</div>
 											<div class="d-flex flex-wrap align-items-center gap-2 small text-body-secondary mt-1">
-												<span class="fw-semibold text-primary">PoS-Retail</span>
+												<span class="fw-semibold text-primary"><?= e($transaction['channel']) ?></span>
 												<time datetime="<?= e(date('c', strtotime((string)$transaction['tm-TransactionDate']))) ?>"><?= e(date('M j, g:i A', strtotime((string)$transaction['tm-TransactionDate']))) ?></time>
 												<span><?= e($paymentMode) ?></span>
 												<span class="badge rounded-pill <?= $statusBadge ?>"><?= e($transaction['tm-Status']) ?></span>

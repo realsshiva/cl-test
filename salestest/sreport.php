@@ -105,6 +105,7 @@ $paymentModeTotals = [
 	'E-Wallet' => 0.0,
 	'Bank Transfer' => 0.0,
 ];
+$kioskPaymentModeTotals = $paymentModeTotals;
 $voidAdjustmentTotals = ['items' => 0, 'sales' => 0.0];
 
 if ($loadError === '') {
@@ -155,6 +156,50 @@ if ($loadError === '') {
 			$paymentModeTotals[$paymentModeLabels[$mode]] = (float)$paymentMode['totalCollected'];
 		}
 		$paymentModesQuery->close();
+
+		// PoS-Kiosk: payments taken at the kiosk counter (kiosktest/posk/kcounter.php).
+		// Kiosk orders have no senior-citizen discount, so gross equals net.
+		$kioskTotalsQuery = $conn->prepare(
+			'SELECT COUNT(*) AS `orders`,
+			        COALESCE(SUM(`ktm-AmountDue`), 0) AS `net`
+			 FROM `m14.3-kiosktransaction_master`
+			 WHERE `ktm-TransactionDate` >= ?
+			   AND `ktm-TransactionDate` < ?
+			   AND `ktm-Status` = ?'
+		);
+		$kioskTotalsQuery->bind_param('sss', $startDateTime, $endDateTime, $completedStatus);
+		$kioskTotalsQuery->execute();
+		$kioskTotals = $kioskTotalsQuery->get_result()->fetch_assoc();
+		$kioskTotalsQuery->close();
+		if (!$kioskTotals) {
+			throw new RuntimeException('The database did not return kiosk sales totals.');
+		}
+		$channelTotals['PoS-Kiosk'] = [
+			'orders' => (int)$kioskTotals['orders'],
+			'gross' => (float)$kioskTotals['net'],
+			'discount' => 0.0,
+			'net' => (float)$kioskTotals['net'],
+		];
+
+		$kioskPaymentModesQuery = $conn->prepare(
+			'SELECT `ktm-PaymentMode`, COALESCE(SUM(`ktm-AmountDue`), 0) AS `totalCollected`
+			 FROM `m14.3-kiosktransaction_master`
+			 WHERE `ktm-TransactionDate` >= ?
+			   AND `ktm-TransactionDate` < ?
+			   AND `ktm-Status` = ?
+			 GROUP BY `ktm-PaymentMode`'
+		);
+		$kioskPaymentModesQuery->bind_param('sss', $startDateTime, $endDateTime, $completedStatus);
+		$kioskPaymentModesQuery->execute();
+		$kioskPaymentModesResult = $kioskPaymentModesQuery->get_result();
+		while ($paymentMode = $kioskPaymentModesResult->fetch_assoc()) {
+			$mode = (string)$paymentMode['ktm-PaymentMode'];
+			if (!isset($paymentModeLabels[$mode])) {
+				throw new RuntimeException('An unsupported payment mode was found in completed kiosk transactions.');
+			}
+			$kioskPaymentModeTotals[$paymentModeLabels[$mode]] = (float)$paymentMode['totalCollected'];
+		}
+		$kioskPaymentModesQuery->close();
 
 		$voidTotalsQuery = $conn->prepare(
 			'SELECT COALESCE(SUM(`vm-Quantity`), 0) AS `voidedItems`,
@@ -347,7 +392,28 @@ if ($loadError === '') {
 					<div class="channel-panel" id="audit-kiosk" data-channel-panel="kiosk" hidden>
 						<section class="mb-4" aria-labelledby="kiosk-payment-heading">
 							<h3 class="stat-label mb-2" id="kiosk-payment-heading">(A) Payment Mode Breakdown</h3>
-							<div class="audit-placeholder" aria-hidden="true"></div>
+							<?php if ($loadError !== ''): ?>
+								<div class="alert alert-danger mb-0" role="alert"><i class="bi bi-exclamation-octagon me-2"></i><?= e($loadError) ?></div>
+							<?php else: ?>
+								<div class="table-responsive border rounded">
+									<table class="table align-middle mb-0">
+										<thead class="table-light">
+											<tr>
+												<th scope="col">Payment Mode</th>
+												<th scope="col" class="text-end">Total Collected</th>
+											</tr>
+										</thead>
+										<tbody>
+											<?php foreach ($kioskPaymentModeTotals as $mode => $total): ?>
+												<tr>
+													<th scope="row" class="fw-medium"><?= e($mode) ?></th>
+													<td class="text-end text-nowrap"><?= e(reportMoney($total)) ?></td>
+												</tr>
+											<?php endforeach; ?>
+										</tbody>
+									</table>
+								</div>
+							<?php endif; ?>
 						</section>
 						<section aria-labelledby="kiosk-tax-heading">
 							<h3 class="stat-label mb-2" id="kiosk-tax-heading">(B) Tax Accountability</h3>
