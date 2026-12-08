@@ -1,6 +1,5 @@
 <?php
 require_once __DIR__ . '/../invtest/db.php';
-require_once __DIR__ . '/../invtest/cake_options.php';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
@@ -38,6 +37,12 @@ function kioskCartVariant(mysqli $conn, int $variantId): ?array
 
 if (!isset($_SESSION['kiosk_cart']) || !is_array($_SESSION['kiosk_cart'])) {
     $_SESSION['kiosk_cart'] = [];
+}
+// The Cake Builder was removed: drop any custom-cake line left in an older session cart.
+foreach ($_SESSION['kiosk_cart'] as $staleLineId => $staleLine) {
+    if (($staleLine['type'] ?? 'standard') === 'custom') {
+        unset($_SESSION['kiosk_cart'][$staleLineId]);
+    }
 }
 if (!isset($_SESSION['kiosk_cart_csrf'])) {
     $_SESSION['kiosk_cart_csrf'] = bin2hex(random_bytes(32));
@@ -105,9 +110,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                 || !isset($_SESSION['kiosk_cart'][$lineId])) {
                 throw new InvalidArgumentException('Enter a valid quantity for an item in your cart.');
             }
-            if (($_SESSION['kiosk_cart'][$lineId]['type'] ?? 'standard') === 'custom' && $quantity > CAKE_MAX_QUANTITY) {
-                throw new InvalidArgumentException('A custom cake can be ordered up to ' . CAKE_MAX_QUANTITY . ' at a time.');
-            }
             $_SESSION['kiosk_cart'][$lineId]['quantity'] = $quantity;
         } elseif ($action === 'remove') {
             $lineId = $_POST['line_id'] ?? '';
@@ -126,35 +128,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $totalCents = 0;
             foreach ($cart as $entry) {
                 $quantity = (int) ($entry['quantity'] ?? 0);
-
-                // A custom cake from the Cake Builder: no price yet (staff confirm it at the Kiosk Counter).
-                if (($entry['type'] ?? 'standard') === 'custom') {
-                    $custom = $entry['custom'] ?? null;
-                    $customVariant = is_array($custom) ? (string) ($custom['recvar'] ?? '') : '';
-                    if ($customVariant === '' || $quantity < 1 || $quantity > CAKE_MAX_QUANTITY) {
-                        throw new InvalidArgumentException('Your custom cake is incomplete. Please remove it and design it again.');
-                    }
-                    $customCheck = $conn->prepare(
-                        'SELECT 1 FROM `m222-recipe_variant3` WHERE `recvar-Id` = ? LIMIT 1'
-                    );
-                    $customCheck->bind_param('s', $customVariant);
-                    $customCheck->execute();
-                    $customExists = (bool) $customCheck->get_result()->fetch_row();
-                    $customCheck->close();
-                    if (!$customExists) {
-                        throw new InvalidArgumentException('A custom cake size in your cart is no longer available.');
-                    }
-                    $items[] = [
-                        'product_id' => $customVariant,
-                        'product_name' => mb_substr((string) ($entry['product_name'] ?? 'Custom Cake'), 0, 255),
-                        'quantity' => $quantity,
-                        'unit_price' => '0.00',
-                        'line_total' => '0.00',
-                        'custom' => $custom,
-                    ];
-                    continue;
-                }
-
                 $variantId = (int) ($entry['variant_id'] ?? 0);
                 if ($variantId < 1 || $quantity < 1) {
                     throw new InvalidArgumentException('Your cart contains an invalid item. Please review it.');
@@ -230,12 +203,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                       `kci-UnitPrice`, `kci-LineTotal`)
                      VALUES (?, ?, ?, ?, ?, ?)'
                 );
-                $customStatement = $conn->prepare(
-                    'INSERT INTO `m14.4-kioskcart_customcake`
-                     (`kci-ItemId`, `recvar-Id`, `kcc-BatchName`, `kcc-BaseColor`, `kcc-AccentColor`,
-                      `kcc-Toppings`, `kcc-Message`, `kcc-CustomerName`, `kcc-PickupDate`, `kcc-Notes`, `kcc-Design`)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-                );
                 foreach ($items as $item) {
                     $itemStatement->bind_param(
                         'ississ',
@@ -247,39 +214,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
                         $item['line_total']
                     );
                     $itemStatement->execute();
-
-                    if (isset($item['custom'])) {
-                        // The design is kept with the order; it goes to the production queue once paid.
-                        $itemId = (int) $conn->insert_id;
-                        $custom = $item['custom'];
-                        $batchName = (string) ($custom['batch_name'] ?? '');
-                        $baseColor = (string) ($custom['base'] ?? '');
-                        $accentColor = (string) ($custom['accent'] ?? '');
-                        $toppingList = (string) ($custom['toppings'] ?? '');
-                        $message = (string) ($custom['message'] ?? '');
-                        $customer = isset($custom['customer']) ? (string) $custom['customer'] : null;
-                        $pickup = isset($custom['pickup']) ? (string) $custom['pickup'] : null;
-                        $notes = isset($custom['notes']) ? (string) $custom['notes'] : null;
-                        $design = isset($custom['design']) ? (string) $custom['design'] : null;
-                        $customStatement->bind_param(
-                            'issssssssss',
-                            $itemId,
-                            $item['product_id'],
-                            $batchName,
-                            $baseColor,
-                            $accentColor,
-                            $toppingList,
-                            $message,
-                            $customer,
-                            $pickup,
-                            $notes,
-                            $design
-                        );
-                        $customStatement->execute();
-                    }
                 }
                 $itemStatement->close();
-                $customStatement->close();
 
                 $conn->commit();
                 $transactionStarted = false;
@@ -321,44 +257,6 @@ $cartHasCustom = false;
 $loadError = '';
 try {
     foreach ($_SESSION['kiosk_cart'] as $entry) {
-        if (($entry['type'] ?? 'standard') === 'custom') {
-            $quantity = max(1, (int) ($entry['quantity'] ?? 1));
-            $custom = is_array($entry['custom'] ?? null) ? $entry['custom'] : [];
-            $details = [];
-            if (($custom['message'] ?? '') !== '') {
-                $details[] = 'Message: "' . $custom['message'] . '"';
-            }
-            if (($custom['base'] ?? '') !== '') {
-                $details[] = 'Colors: ' . cakeColorName((string) $custom['base'])
-                    . ' & ' . cakeColorName((string) ($custom['accent'] ?? ''), true);
-            }
-            $toppingLabels = array_map(
-                static fn($topping) => is_array($topping) ? (string) $topping[0] : (string) $topping,
-                array_values(cakeToppingLabels((string) ($custom['toppings'] ?? '')))
-            );
-            if ($toppingLabels !== []) {
-                $details[] = 'Toppings: ' . implode(', ', $toppingLabels);
-            }
-            if (!empty($custom['pickup'])) {
-                $details[] = 'Pickup: ' . date('M j, Y', strtotime((string) $custom['pickup']));
-            }
-            $cartItems[] = [
-                'line_id' => (string) ($entry['line_id'] ?? ''),
-                'variant_id' => 0,
-                'product_name' => (string) ($entry['product_name'] ?? 'Custom Cake'),
-                'quantity' => $quantity,
-                'unit_price_cents' => 0,
-                'line_total_cents' => 0,
-                'available' => true,
-                'custom' => true,
-                'max_quantity' => CAKE_MAX_QUANTITY,
-                'details' => $details,
-            ];
-            $cartQuantity += $quantity;
-            $cartHasCustom = true;
-            continue;
-        }
-
         $variantId = (int) ($entry['variant_id'] ?? 0);
         $variant = $variantId > 0 ? kioskCartVariant($conn, $variantId) : null;
         if (!$variant) {

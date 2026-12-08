@@ -1,9 +1,12 @@
 <?php
+require_once __DIR__ . '/auth.php';
+invtestRequireLogin();
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/history_log.php';
 
 $recipeId = trim($_GET['rec-Id'] ?? $_POST['rec-Id'] ?? '');
+$canManageInventory = invtestCanManageInventory();
 $selectedVariantId = trim($_GET['recvar-Id'] ?? $_POST['recvar-Id'] ?? '');
-$requestedSize = trim($_GET['recvar-SizeOrPcs'] ?? '');
 $error = '';
 $unitGroups = [
     'Weight' => ['g', 'kg', 'mg', 'lb', 'oz'],
@@ -77,61 +80,87 @@ function fifoCostPerRecipe(mysqli $conn, string $ingredientId, float $recipeQuan
 {
     $recipeBaseQuantity = convertToBaseUnit($recipeQuantity, $recipeUnit);
     $recipeFamily = unitFamily($recipeUnit);
-    if ($recipeBaseQuantity === null || $recipeFamily === null) {
+    if ($recipeBaseQuantity === null || $recipeBaseQuantity <= 0 || $recipeFamily === null) {
         return null;
     }
 
     $stock = $conn->prepare(
-        'SELECT `ing-OriginalQty`, `ing-Price`, `ing-UnitType`
+        'SELECT `ing-OriginalQty`, `ing-StockQty`, `ing-Price`, `ing-UnitType`
          FROM `m111-ingredient_item`
          WHERE `ingmaster-Id` = ? AND `ing-StockQty` > 0 AND `Ing-ExpiryDate` > CURDATE()
          ORDER BY `Ing-ExpiryDate` ASC, `ing-Id` ASC'
     );
     $stock->bind_param('s', $ingredientId);
     $stock->execute();
-    $stock->bind_result($originalQuantity, $price, $stockUnit);
+    $stock->bind_result($originalQuantity, $stockQuantity, $price, $stockUnit);
+    $remainingQuantity = $recipeBaseQuantity;
+    $totalCost = 0.0;
     while ($stock->fetch()) {
-        if (unitFamily((string)$stockUnit) === $recipeFamily) {
-            $originalBaseQuantity = convertToBaseUnit((float)$originalQuantity, (string)$stockUnit);
-            $stock->close();
-            return $originalBaseQuantity && $originalBaseQuantity > 0
-                ? $recipeBaseQuantity * ((float)$price / $originalBaseQuantity)
-                : null;
+        if (unitFamily((string)$stockUnit) !== $recipeFamily) {
+            continue;
+        }
+
+        $originalBaseQuantity = convertToBaseUnit((float)$originalQuantity, (string)$stockUnit);
+        $availableBaseQuantity = convertToBaseUnit((float)$stockQuantity, (string)$stockUnit);
+        if ($originalBaseQuantity === null || $originalBaseQuantity <= 0 || $availableBaseQuantity === null) {
+            continue;
+        }
+
+        $usedQuantity = min($remainingQuantity, $availableBaseQuantity);
+        $totalCost += $usedQuantity * ((float)$price / $originalBaseQuantity);
+        $remainingQuantity -= $usedQuantity;
+        if ($remainingQuantity <= 0.000001) {
+            break;
         }
     }
     $stock->close();
-    return null;
+    return $remainingQuantity <= 0.000001 ? $totalCost : null;
 }
 
-function refreshVariantCost(mysqli $conn, string $variantId): void
+function refreshVariantCost(mysqli $conn, string $variantId, bool $persist = true): ?float
 {
     $ingredients = $conn->prepare('SELECT `ingmaster-Id`, `recing-QtyNeed`, `recing-UnitType` FROM `m2222-recipe_ingredient` WHERE `recvar-Id` = ?');
     $ingredients->bind_param('s', $variantId);
     $ingredients->execute();
     $result = $ingredients->get_result();
     $total = 0.0;
+    $hasIngredients = false;
+    $complete = true;
     while ($row = $result->fetch_assoc()) {
+        $hasIngredients = true;
         $lineCost = fifoCostPerRecipe($conn, $row['ingmaster-Id'], (float)$row['recing-QtyNeed'], $row['recing-UnitType']);
-        if ($lineCost !== null) {
-            $total += $lineCost;
+        if ($lineCost === null) {
+            $complete = false;
+            break;
         }
+        $total += $lineCost;
     }
     $ingredients->close();
 
-    $update = $conn->prepare('UPDATE `m222-recipe_variant` SET `recvar-RecCost` = ? WHERE `recvar-Id` = ?');
-    $update->bind_param('ds', $total, $variantId);
-    $update->execute();
-    $update->close();
+    $recipeCost = $hasIngredients && $complete ? $total : null;
+    if ($persist) {
+        if ($recipeCost === null) {
+            $update = $conn->prepare('UPDATE `m222-recipe_variant3` SET `recvar-RecCost` = NULL WHERE `recvar-Id` = ?');
+            $update->bind_param('s', $variantId);
+        } else {
+            $update = $conn->prepare('UPDATE `m222-recipe_variant3` SET `recvar-RecCost` = ? WHERE `recvar-Id` = ?');
+            $update->bind_param('ds', $recipeCost, $variantId);
+        }
+        $update->execute();
+        $update->close();
+    }
+
+    return $recipeCost;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    invtestRequireStaff();
     $action = $_POST['action'] ?? '';
 
     if ($action === 'add_variant' && $recipeId !== '') {
         $variantId = trim($_POST['recvar-Id'] ?? '');
         $servings = (int)($_POST['recvar-SvgPerBatch'] ?? 0);
-        $size = trim($_POST['recvar-SizeOrPcs'] ?? '');
-        $foundation = trim($_POST['recvar-Foundation'] ?? '');
+        $type = trim($_POST['recvar-Type'] ?? '');
         $names = $_POST['ingredient-name'] ?? [];
         $quantities = $_POST['recing-QtyNeed'] ?? [];
         $units = $_POST['recing-UnitType'] ?? [];
@@ -156,12 +185,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // Only trigger this generic error if an error hasn't already been set
-        if ($error === '' && ($variantId === '' || strlen($variantId) > 15 || $servings <= 0 || $size === '' || count($rows) === 0)) {
-            $error = 'Enter a unique Recipe ID, servings, size/pieces, and at least one ingredient.';
+        if ($error === '' && ($variantId === '' || strlen($variantId) > 15 || $servings <= 0 || $type === '' || count($rows) === 0)) {
+            $error = 'Enter a unique Recipe Variant ID, servings, type, and at least one ingredient.';
         }
 
         if ($error === '') {
-            $exists = $conn->prepare('SELECT 1 FROM `m222-recipe_variant` WHERE `recvar-Id` = ? LIMIT 1');
+            $exists = $conn->prepare('SELECT 1 FROM `m222-recipe_variant3` WHERE `recvar-Id` = ? LIMIT 1');
             $exists->bind_param('s', $variantId);
             $exists->execute();
             if ($exists->get_result()->num_rows > 0) {
@@ -174,9 +203,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $conn->begin_transaction();
             try {
                 $insertVariant = $conn->prepare(
-                    'INSERT INTO `m222-recipe_variant` (`recvar-Id`, `rec-Id`, `recvar-SvgPerBatch`, `recvar-SizeOrPcs`, `recvar-Foundation`, `recvar-RecCost`) VALUES (?, ?, ?, ?, NULLIF(?, \'\'), 0)'
+                    'INSERT INTO `m222-recipe_variant3` (`recvar-Id`, `rec-Id`, `recvar-Type`, `recvar-SvgPerBatch`, `recvar-RecCost`) VALUES (?, ?, ?, ?, 0)'
                 );
-                $insertVariant->bind_param('ssiss', $variantId, $recipeId, $servings, $size, $foundation);
+                $insertVariant->bind_param('sssi', $variantId, $recipeId, $type, $servings);
                 $insertVariant->execute();
                 $insertVariant->close();
 
@@ -184,6 +213,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach ($rows as $row) {
                     $insertIngredient->bind_param('ssds', $variantId, $row['id'], $row['quantity'], $row['unit']);
                     $insertIngredient->execute();
+                    recordHistory($conn, null, (int)$conn->insert_id, null, null, 'Added Recipe Ingredient', 'Recipe Ingredient Table');
                 }
                 $insertIngredient->close();
                 refreshVariantCost($conn, $variantId);
@@ -215,11 +245,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $insert = $conn->prepare('INSERT INTO `m2222-recipe_ingredient` (`recvar-Id`, `ingmaster-Id`, `recing-QtyNeed`, `recing-UnitType`) VALUES (?, ?, ?, ?)');
                 $insert->bind_param('ssds', $variantId, $ingredientId, $quantity, $unit);
                 $insert->execute();
+                recordHistory($conn, null, (int)$conn->insert_id, null, null, 'Added Recipe Ingredient', 'Recipe Ingredient Table');
                 $insert->close();
             } else {
                 $update = $conn->prepare('UPDATE `m2222-recipe_ingredient` SET `ingmaster-Id` = ?, `recing-QtyNeed` = ?, `recing-UnitType` = ? WHERE `recing-Id` = ? AND `recvar-Id` = ?');
                 $update->bind_param('sdsis', $ingredientId, $quantity, $unit, $ingredientRowId, $variantId);
                 $update->execute();
+                $edited = $update->affected_rows > 0;
+                if (!$edited) {
+                    $check = $conn->prepare('SELECT 1 FROM `m2222-recipe_ingredient` WHERE `recing-Id` = ? AND `recvar-Id` = ? LIMIT 1');
+                    $check->bind_param('is', $ingredientRowId, $variantId);
+                    $check->execute();
+                    $edited = $check->get_result()->num_rows > 0;
+                    $check->close();
+                }
+                if ($edited) {
+                    recordHistory($conn, null, $ingredientRowId, null, null, 'Edited Recipe Ingredient', 'Recipe Ingredient Table');
+                }
                 $update->close();
             }
         }
@@ -239,9 +281,19 @@ if ($recipeId !== '') {
     $query->close();
 }
 
+// Category name for the breadcrumb trail.
+$recipeCategoryName = '';
+if ($recipe && ($recipe['reccat-Id'] ?? '') !== '') {
+    $query = $conn->prepare('SELECT `reccat-Name` FROM `m2-recipe_category` WHERE `reccat-Id` = ? LIMIT 1');
+    $query->bind_param('s', $recipe['reccat-Id']);
+    $query->execute();
+    $recipeCategoryName = (string) ($query->get_result()->fetch_column() ?? '');
+    $query->close();
+}
+
 $variants = [];
 if ($recipe) {
-    $query = $conn->prepare('SELECT `recvar-Id`, `recvar-SvgPerBatch`, `recvar-SizeOrPcs`, `recvar-Foundation`, `recvar-RecCost` FROM `m222-recipe_variant` WHERE `rec-Id` = ? ORDER BY `recvar-SizeOrPcs`, `recvar-Foundation`');
+    $query = $conn->prepare('SELECT `recvar-Id`, `recvar-Type`, `recvar-SvgPerBatch`, `recvar-RecCost` FROM `m222-recipe_variant3` WHERE `rec-Id` = ? ORDER BY `recvar-Type`, `recvar-Id`');
     $query->bind_param('s', $recipeId);
     $query->execute();
     $result = $query->get_result();
@@ -253,59 +305,20 @@ if ($recipe) {
 
 $selectedVariant = null;
 foreach ($variants as $variant) {
-    $sameRequestedSize = $requestedSize === '' || (string)$variant['recvar-SizeOrPcs'] === $requestedSize;
-    if ($sameRequestedSize && $variant['recvar-Id'] === $selectedVariantId) {
+    if ($variant['recvar-Id'] === $selectedVariantId) {
         $selectedVariant = $variant;
         break;
     }
 }
 
-if ($selectedVariant === null && $requestedSize !== '') {
-    foreach ($variants as $variant) {
-        if ((string)$variant['recvar-SizeOrPcs'] === $requestedSize) {
-            $selectedVariant = $variant;
-            $selectedVariantId = $variant['recvar-Id'];
-            break;
-        }
-    }
-}
 if ($selectedVariant === null && count($variants) > 0) {
     $selectedVariant = $variants[0];
     $selectedVariantId = $selectedVariant['recvar-Id'];
 }
 
-$sizeOptions = [];
-foreach ($variants as $variant) {
-    $size = (string)$variant['recvar-SizeOrPcs'];
-    if (!in_array($size, $sizeOptions, true)) {
-        $sizeOptions[] = $size;
-    }
-}
-$activeSize = $selectedVariant['recvar-SizeOrPcs'] ?? ($sizeOptions[0] ?? '');
-$foundationOptions = [];
-$foundationVariantIds = [];
-foreach ($variants as $variant) {
-    if ((string)$variant['recvar-SizeOrPcs'] !== $activeSize) {
-        continue;
-    }
-    $foundation = trim((string)$variant['recvar-Foundation']);
-    if ($foundation !== '' && !in_array($foundation, $foundationOptions, true)) {
-        $foundationOptions[] = $foundation;
-        $foundationVariantIds[$foundation] = $variant['recvar-Id'];
-    }
-}
-
 $ingredients = [];
 if ($selectedVariant) {
-    refreshVariantCost($conn, $selectedVariantId);
-    $costQuery = $conn->prepare('SELECT `recvar-RecCost` FROM `m222-recipe_variant` WHERE `recvar-Id` = ?');
-    $costQuery->bind_param('s', $selectedVariantId);
-    $costQuery->execute();
-    $selectedCost = 0.0;
-    $costQuery->bind_result($selectedCost);
-    $costQuery->fetch();
-    $costQuery->close();
-    $selectedVariant['recvar-RecCost'] = $selectedCost;
+    $selectedVariant['recvar-RecCost'] = refreshVariantCost($conn, $selectedVariantId, $canManageInventory);
 
     $query = $conn->prepare(
         'SELECT ri.`recing-Id`, ri.`recing-QtyNeed`, ri.`recing-UnitType` AS `recing-UnitType`, ri.`ingmaster-Id`, im.`ingmaster-Name`
@@ -318,6 +331,7 @@ if ($selectedVariant) {
     $result = $query->get_result();
     while ($row = $result->fetch_assoc()) {
         $lineCost = fifoCostPerRecipe($conn, $row['ingmaster-Id'], (float)$row['recing-QtyNeed'], $row['recing-UnitType']);
+        $row['cost_per_recipe'] = $lineCost;
         $row['cost_per_unit'] = $lineCost === null || (float)$row['recing-QtyNeed'] <= 0
             ? null
             : $lineCost / (float)$row['recing-QtyNeed'];
@@ -339,378 +353,195 @@ if ($result) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?php echo e($recipe['rec-Name'] ?? 'Recipe detail'); ?></title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="/cl-test/invtest/nav.css">
-    <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+    <title><?php echo e($recipe['rec-Name'] ?? 'Recipe detail'); ?> · CakeLab Inventory</title>
+    <?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
+    <style>
+        .cl-table .cl-num { text-align: right; }
+        .recipe-figures { margin-bottom: 16px; }
+        .recipe-figures .cl-kpi-value { font-size: 1.5rem; }
+        .recipe-figures .cl-kpi-value .cl-tag { font-size: .9rem; padding: 5px 12px; letter-spacing: 0; }
+        .variant-toolbar { align-items: center; }
+        .variant-selector { display: flex; align-items: center; gap: 10px; margin: 0; }
+        .variant-selector label { margin: 0; white-space: nowrap; }
+        .variant-selector select { width: auto; min-width: 200px; }
+        .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+        .inline-form { display: inline; margin: 0; }
+        .dialog-title { margin: 0 0 16px; }
+        #variantModal { width: min(760px, calc(100% - 32px)); }
+        .variant-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; }
+        .variant-ingredients { margin-top: 4px; border: 1px solid var(--cl-border); border-radius: var(--cl-radius); }
+        .variant-ingredients th, .variant-ingredients td { padding: 8px 10px; }
+        .variant-ingredients input, .variant-ingredients select { width: 100%; }
+        .variant-ingredients td:last-child { width: 1%; }
+        .add-row-line { margin: 10px 0 0; }
+        @media (max-width: 640px) {
+            .variant-fields { grid-template-columns: minmax(0, 1fr); }
+        }
+    </style>
 </head>
-<body class="bg-body-tertiary">
+<body>
 <?php include 'nav.php'; ?>
-
-<main class="app-main">
-    <div class="container-fluid py-4 px-3 px-lg-4">
-
-        <nav aria-label="breadcrumb">
-            <ol class="breadcrumb small mb-2">
-                <li class="breadcrumb-item"><a href="/cl-test/invtest/rcategory.php">Recipe Categories</a></li>
-                <?php if ($recipe): ?>
-                    <li class="breadcrumb-item"><a href="/cl-test/invtest/ritem.php?reccat-Id=<?php echo rawurlencode($recipe['reccat-Id'] ?? ''); ?>"><?php echo e($recipe['reccat-Id'] ?? ''); ?></a></li>
-                <?php endif; ?>
-                <li class="breadcrumb-item active" aria-current="page"><?php echo e($recipe['rec-Name'] ?? 'Recipe not found'); ?></li>
-            </ol>
-        </nav>
-
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-            <h1 class="page-title mb-0"><?php echo e($recipe['rec-Name'] ?? 'Recipe not found'); ?></h1>
-            <div class="d-flex gap-2">
-                <a class="btn btn-outline-secondary" href="/cl-test/invtest/ritem.php?reccat-Id=<?php echo rawurlencode($recipe['reccat-Id'] ?? ''); ?>">
-                    <i class="bi bi-arrow-left me-1"></i>Back to recipes
-                </a>
-                <?php if ($recipe): ?>
-                    <button class="btn btn-primary" id="openVariantModal" type="button" data-bs-toggle="modal" data-bs-target="#variantModal">
-                        <i class="bi bi-plus-lg me-1"></i>Add Variant
-                    </button>
-                <?php endif; ?>
-            </div>
+<main class="cl-main">
+    <header class="cl-page-header">
+        <div>
+            <?= clCrumbs(array_values(array_filter([
+                ['Recipes', '/cl-test/invtest/rcategory.php'],
+                $recipe ? [$recipeCategoryName ?: (string) $recipe['reccat-Id'], '/cl-test/invtest/ritem.php?reccat-Id=' . rawurlencode((string) $recipe['reccat-Id'])] : null,
+                [$recipe['rec-Name'] ?? 'Recipe not found'],
+            ]))) ?>
+            <h1 class="cl-title"><?php echo e($recipe['rec-Name'] ?? 'Recipe not found'); ?></h1>
+            <p class="cl-subtitle">Variants, ingredients and the FIFO cost of one batch.</p>
         </div>
+    </header>
 
-        <?php if ($error !== ''): ?>
-            <div class="alert alert-warning alert-dismissible fade show" role="alert">
-                <i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?>
-                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    <?php if ($error !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
+    <?php if (!$recipe): ?>
+        <p class="cl-alert cl-alert-danger">Invalid recipe selected. Open this page from a recipe in ritem.php.</p>
+    <?php else: ?>
+        <section class="cl-grid cl-grid-3 recipe-figures" aria-label="Recipe summary">
+            <div class="cl-kpi">
+                <p class="cl-kpi-label">Variants</p>
+                <p class="cl-kpi-value"><?php echo count($variants); ?></p>
+                <span class="cl-kpi-icon"><?= clIcon('whisk') ?></span>
             </div>
-        <?php endif; ?>
-
-        <?php if (!$recipe): ?>
-            <div class="alert alert-secondary" role="alert">
-                <i class="bi bi-info-circle me-2"></i>Invalid recipe selected. Open this page from a recipe in ritem.php.
+            <div class="cl-kpi">
+                <p class="cl-kpi-label">Servings per batch</p>
+                <p class="cl-kpi-value"><?php echo $selectedVariant ? (int)$selectedVariant['recvar-SvgPerBatch'] : '—'; ?></p>
+                <span class="cl-kpi-icon"><?= clIcon('users') ?></span>
             </div>
-        <?php else: ?>
-            <div class="row g-4 mb-4">
-
-                <!-- Recipe summary -->
-                <div class="col-lg-4">
-                    <div class="card h-100 border-0 shadow-sm overflow-hidden">
-                        <?php if (!empty($recipe['rec-PhotoPath'])): ?>
-                            <img class="card-img-top recipe-photo" src="<?php echo e($recipe['rec-PhotoPath']); ?>" alt="imageofproduct">
-                        <?php else: ?>
-                            <div class="recipe-photo bg-secondary-subtle text-body-secondary d-flex flex-column align-items-center justify-content-center" aria-label="No recipe photo">
-                                <i class="bi bi-image fs-1"></i>
-                                <small>No photo</small>
-                            </div>
-                        <?php endif; ?>
-                        <div class="card-body">
-                            <dl class="row small mb-0">
-                                <dt class="col-5 text-body-secondary fw-normal">Item name</dt>
-                                <dd class="col-7 fw-semibold"><?php echo e($recipe['rec-Name']); ?></dd>
-                                <dt class="col-5 text-body-secondary fw-normal">Recipe ID</dt>
-                                <dd class="col-7"><code class="text-body"><?php echo e($recipeId); ?></code></dd>
-                                <dt class="col-5 text-body-secondary fw-normal">Variants</dt>
-                                <dd class="col-7 mb-0"><span class="badge rounded-pill text-bg-secondary"><?php echo count($variants); ?></span></dd>
-                            </dl>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Variant selector + cost summary -->
-                <div class="col-lg-8">
-                    <div class="card border-0 shadow-sm mb-4">
-                        <div class="card-header bg-body py-3">
-                            <h2 class="h6 fw-semibold mb-0"><i class="bi bi-sliders me-2 text-primary"></i>Variant</h2>
-                        </div>
-                        <div class="card-body">
-                            <?php if (count($variants) > 0): ?>
-                                <form class="variant-selector row g-3" method="get" action="/cl-test/invtest/rmaster.php">
-                                    <input type="hidden" name="rec-Id" value="<?php echo e($recipeId); ?>">
-                                    <div class="col-md-6">
-                                        <label for="sizeSelect" class="form-label fw-semibold small">Size / Pieces</label>
-                                        <select id="sizeSelect" name="recvar-SizeOrPcs" class="form-select">
-                                            <?php foreach ($sizeOptions as $size): ?><option value="<?php echo e($size); ?>" <?php echo $size === $activeSize ? 'selected' : ''; ?>><?php echo e($size); ?></option><?php endforeach; ?>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label for="foundationSelect" class="form-label fw-semibold small">Foundation</label>
-                                        <select id="foundationSelect" name="recvar-Id" class="form-select" <?php echo count($foundationOptions) === 0 ? 'disabled' : ''; ?>>
-                                            <?php if (count($foundationOptions) > 0): foreach ($foundationOptions as $foundation): ?><option value="<?php echo e($foundationVariantIds[$foundation]); ?>" <?php echo ($selectedVariant && $selectedVariant['recvar-Id'] === $foundationVariantIds[$foundation]) ? 'selected' : ''; ?>><?php echo e($foundation); ?></option><?php endforeach; else: ?><option value="">No foundation for this size</option><?php endif; ?>
-                                        </select>
-                                    </div>
-                                </form>
-                            <?php else: ?>
-                                <div class="text-center text-body-secondary py-4">
-                                    <i class="bi bi-layers fs-2 d-block mb-2"></i>
-                                    <p class="mb-3">No variants have been added to this recipe yet.</p>
-                                    <button class="btn btn-primary btn-sm" type="button" data-bs-toggle="modal" data-bs-target="#variantModal">
-                                        <i class="bi bi-plus-lg me-1"></i>Add Variant
-                                    </button>
-                                </div>
-                            <?php endif; ?>
-                        </div>
-                    </div>
-
-                    <?php if ($selectedVariant): ?>
-                        <?php
-                        $servingsPerBatch = (int)$selectedVariant['recvar-SvgPerBatch'];
-                        $recipeCost = (float)$selectedVariant['recvar-RecCost'];
-                        ?>
-                        <div class="row row-cols-1 row-cols-sm-3 g-3">
-                            <div class="col">
-                                <div class="card h-100 border-0 shadow-sm">
-                                    <div class="card-body">
-                                        <div class="stat-label mb-1"><i class="bi bi-people me-1"></i>Servings per batch</div>
-                                        <div class="stat-value"><?php echo $servingsPerBatch; ?></div>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="col">
-                                <div class="card h-100 border-0 shadow-sm">
-                                    <div class="card-body">
-                                        <div class="stat-label mb-1"><i class="bi bi-cash-stack me-1"></i>Recipe Cost</div>
-                                        <div class="stat-value text-success"><?php echo number_format($recipeCost, 2); ?></div>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="col">
-                                <div class="card h-100 border-0 shadow-sm">
-                                    <div class="card-body">
-                                        <div class="stat-label mb-1"><i class="bi bi-pie-chart me-1"></i>Cost per serving</div>
-                                        <div class="stat-value"><?php echo $servingsPerBatch > 0 ? number_format($recipeCost / $servingsPerBatch, 2) : '-'; ?></div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
+            <div class="cl-kpi">
+                <p class="cl-kpi-label">Recipe cost<?php echo $selectedVariant ? ' · ' . e($selectedVariant['recvar-Type']) : ''; ?></p>
+                <p class="cl-kpi-value">
+                    <?php if ($selectedVariant && $selectedVariant['recvar-RecCost'] !== null): ?>
+                        ₱<?php echo number_format((float)$selectedVariant['recvar-RecCost'], 2); ?>
+                    <?php else: ?>
+                        <span class="cl-tag cl-tag-neutral">Unavailable</span>
                     <?php endif; ?>
-                </div>
+                </p>
+                <span class="cl-kpi-icon"><?= clIcon('receipt') ?></span>
             </div>
+        </section>
 
-            <?php if ($selectedVariant): ?>
-                <!-- Ingredient list -->
-                <div class="card border-0 shadow-sm">
-                    <div class="card-header bg-body d-flex flex-wrap align-items-center justify-content-between gap-2 py-3">
-                        <h2 class="h6 fw-semibold mb-0">
-                            <i class="bi bi-list-ul me-2 text-primary"></i>Ingredients
-                            <span class="badge rounded-pill text-bg-light border ms-1"><?php echo count($ingredients); ?></span>
-                        </h2>
-                        <button class="btn btn-primary btn-sm" id="openIngredientModal" type="button" data-bs-toggle="modal" data-bs-target="#ingredientModal">
-                            <i class="bi bi-plus-lg me-1"></i>Add ingredient
-                        </button>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table table-hover table-striped align-middle text-nowrap mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th scope="col" class="ps-3">Ingredient Name</th>
-                                    <th scope="col" class="text-end">Quantity Need</th>
-                                    <th scope="col">Unit</th>
-                                    <th scope="col" class="text-end">Cost Per Unit</th>
-                                    <th scope="col" class="text-end">Cost Per Recipe</th>
-                                    <th scope="col" class="text-end pe-3">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if (count($ingredients) === 0): ?>
-                                    <tr>
-                                        <td colspan="6" class="text-center text-body-secondary py-5">
-                                            <i class="bi bi-inbox fs-2 d-block mb-1"></i>No ingredients for this variant yet.
-                                        </td>
-                                    </tr>
-                                <?php endif; ?>
-                                <?php foreach ($ingredients as $ingredient): $lineCost = $ingredient['cost_per_unit'] === null ? null : (float)$ingredient['cost_per_unit'] * (float)$ingredient['recing-QtyNeed']; ?>
-                                    <tr>
-                                        <td class="ps-3 fw-medium"><?php echo e($ingredient['ingmaster-Name']); ?></td>
-                                        <td class="text-end"><?php echo number_format((float)$ingredient['recing-QtyNeed'], 2); ?></td>
-                                        <td><?php echo e($ingredient['recing-UnitType']); ?></td>
-                                        <td class="text-end">
-                                            <?php if ($ingredient['cost_per_unit'] === null): ?>
-                                                <span class="badge bg-warning-subtle text-warning-emphasis fw-normal">No compatible stock</span>
-                                            <?php else: ?>
-                                                <?php echo number_format((float)$ingredient['cost_per_unit'], 4); ?>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td class="text-end">
-                                            <?php if ($lineCost === null): ?>
-                                                <span class="badge bg-warning-subtle text-warning-emphasis fw-normal">No compatible stock</span>
-                                            <?php else: ?>
-                                                <span class="fw-semibold"><?php echo number_format($lineCost, 2); ?></span>
-                                            <?php endif; ?>
-                                        </td>
-                                        <td class="text-end pe-3 text-nowrap">
-                                            <button type="button" class="btn btn-outline-secondary btn-sm edit-ingredient"
-                                                data-bs-toggle="modal" data-bs-target="#ingredientModal"
-                                                data-id="<?php echo (int)$ingredient['recing-Id']; ?>"
-                                                data-name="<?php echo e($ingredient['ingmaster-Name']); ?>"
-                                                data-quantity="<?php echo e($ingredient['recing-QtyNeed']); ?>"
-                                                data-unit="<?php echo e($ingredient['recing-UnitType']); ?>"
-                                            ><i class="bi bi-pencil-square me-1"></i>Edit</button>
-                                            <form class="d-inline" method="post">
-                                                <input type="hidden" name="action" value="delete_ingredient">
-                                                <input type="hidden" name="rec-Id" value="<?php echo e($recipeId); ?>">
-                                                <input type="hidden" name="recvar-Id" value="<?php echo e($selectedVariantId); ?>">
-                                                <input type="hidden" name="recing-Id" value="<?php echo (int)$ingredient['recing-Id']; ?>">
-                                                <button class="btn btn-outline-danger btn-sm" type="submit"><i class="bi bi-trash3 me-1"></i>Delete</button>
-                                            </form>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+        <section class="cl-toolbar variant-toolbar" aria-label="Recipe variant controls">
+            <?php if ($variants): ?>
+                <form class="variant-selector" method="get" action="/cl-test/invtest/rmaster.php">
+                    <input type="hidden" name="rec-Id" value="<?php echo e($recipeId); ?>">
+                    <label class="cl-label" for="variantSelect">Variant</label>
+                    <select id="variantSelect" name="recvar-Id">
+                        <?php foreach ($variants as $variant): ?><option value="<?php echo e($variant['recvar-Id']); ?>" <?php echo $selectedVariant && $variant['recvar-Id'] === $selectedVariant['recvar-Id'] ? 'selected' : ''; ?>><?php echo e($variant['recvar-Type']); ?></option><?php endforeach; ?>
+                    </select>
+                </form>
+            <?php else: ?>
+                <span class="cl-muted">No variants yet</span>
             <?php endif; ?>
-        <?php endif; ?>
+            <button class="cl-btn cl-btn-primary" id="openVariantModal" type="button" <?php echo $canManageInventory ? '' : 'disabled title="Only owners and admins can manage recipes."'; ?>><?php echo clIcon('plus'); ?> Add variant</button>
+        </section>
 
-    </div>
+        <section class="cl-card cl-card-flush ingredient-section">
+            <div class="cl-card-header">
+                <h2 class="cl-card-title">Ingredients</h2>
+                <?php if ($selectedVariant): ?>
+                    <button class="cl-btn cl-btn-secondary cl-btn-sm" id="openIngredientModal" type="button" <?php echo $canManageInventory ? '' : 'disabled title="Only owners and admins can manage recipes."'; ?>><?php echo clIcon('plus'); ?> Add ingredient</button>
+                <?php endif; ?>
+            </div>
+            <?php if ($selectedVariant): ?>
+                <div class="cl-table-wrap">
+                    <table class="cl-table">
+                        <thead><tr><th>Ingredient name</th><th class="cl-num">Quantity needed</th><th class="cl-num">Cost per unit</th><th class="cl-num">Cost per recipe</th><th>Actions</th></tr></thead>
+                        <tbody>
+                        <?php if (!$ingredients): ?>
+                            <tr><td colspan="5" class="cl-empty"><strong>No ingredients</strong>No ingredients have been added to this variant.</td></tr>
+                        <?php endif; ?>
+                        <?php foreach ($ingredients as $ingredient): ?>
+                            <?php
+                            $quantity = (float)$ingredient['recing-QtyNeed'];
+                            $unit = trim((string)$ingredient['recing-UnitType']);
+                            $unitLabel = $unit !== '' ? $unit : 'Unit not set';
+                            $costUnavailable = $unit === ''
+                                ? 'Unit not set'
+                                : (unitFamily($unit) === null
+                                    ? 'Invalid unit'
+                                    : ($quantity <= 0 ? 'Invalid quantity' : 'Insufficient compatible stock'));
+                            ?>
+                            <tr>
+                                <td class="cl-strong"><?php echo e($ingredient['ingmaster-Name']); ?></td>
+                                <td class="cl-num"><?php echo number_format($quantity, 2) . ' ' . e($unitLabel); ?></td>
+                                <td class="cl-num"><?php echo $ingredient['cost_per_unit'] === null ? '<span class="cl-tag cl-tag-warning">' . e($costUnavailable) . '</span>' : number_format((float)$ingredient['cost_per_unit'], 4) . ' / ' . e($unitLabel); ?></td>
+                                <td class="cl-num"><?php echo $ingredient['cost_per_recipe'] === null ? '<span class="cl-tag cl-tag-warning">' . e($costUnavailable) . '</span>' : number_format((float)$ingredient['cost_per_recipe'], 2) . ' for ' . number_format($quantity, 2) . ' ' . e($unitLabel); ?></td>
+                                <td>
+                                    <div class="row-actions">
+                                        <button type="button" class="cl-btn cl-btn-secondary cl-btn-sm edit-ingredient" <?php echo $canManageInventory ? '' : 'disabled title="Only owners and admins can manage recipes."'; ?> data-id="<?php echo (int)$ingredient['recing-Id']; ?>" data-name="<?php echo e($ingredient['ingmaster-Name']); ?>" data-quantity="<?php echo e($ingredient['recing-QtyNeed']); ?>" data-unit="<?php echo e($ingredient['recing-UnitType']); ?>">Edit</button>
+                                        <form class="inline-form" method="post">
+                                            <input type="hidden" name="action" value="delete_ingredient">
+                                            <input type="hidden" name="rec-Id" value="<?php echo e($recipeId); ?>">
+                                            <input type="hidden" name="recvar-Id" value="<?php echo e($selectedVariantId); ?>">
+                                            <input type="hidden" name="recing-Id" value="<?php echo (int)$ingredient['recing-Id']; ?>">
+                                            <button class="cl-btn cl-btn-danger-outline cl-btn-sm" type="submit" <?php echo $canManageInventory ? '' : 'disabled'; ?>>Delete</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php else: ?>
+                <div class="cl-empty"><strong>No variant selected</strong>Select or add a variant to manage its ingredients.</div>
+            <?php endif; ?>
+        </section>
+    <?php endif; ?>
 </main>
 
-<!-- Add Variant modal -->
-<div class="modal fade" id="variantModal" tabindex="-1" aria-labelledby="variantModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-        <div class="modal-content">
-            <form method="post" class="d-flex flex-column overflow-hidden">
-                <input type="hidden" name="action" value="add_variant">
-                <input type="hidden" name="rec-Id" value="<?php echo e($recipeId); ?>">
-                <div class="modal-header">
-                    <h2 class="modal-title fs-5" id="variantModalLabel">Add Variant</h2>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <div class="row g-3 mb-4">
-                        <div class="col-md-6">
-                            <label for="newVariantId" class="form-label">Recipe Variant ID</label>
-                            <input id="newVariantId" name="recvar-Id" class="form-control" maxlength="15" required>
-                            <div class="form-text">Up to 15 characters, must be unique.</div>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="newVariantServings" class="form-label">Recipe Servings Per Batch</label>
-                            <input id="newVariantServings" name="recvar-SvgPerBatch" class="form-control" type="number" min="1" required>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="newVariantSize" class="form-label">Size or Pieces</label>
-                            <input id="newVariantSize" name="recvar-SizeOrPcs" class="form-control" required>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="newVariantFoundation" class="form-label">Foundation <span class="text-body-secondary">(optional)</span></label>
-                            <input id="newVariantFoundation" name="recvar-Foundation" class="form-control">
-                        </div>
-                    </div>
-
-                    <h3 class="h6 fw-semibold mb-2">Ingredients</h3>
-                    <div class="table-responsive">
-                        <table class="table table-sm align-middle mb-2">
-                            <thead class="table-light">
-                                <tr>
-                                    <th scope="col">Ingredient name</th>
-                                    <th scope="col" style="width: 22%">Quantity Need</th>
-                                    <th scope="col" style="width: 22%">Unit</th>
-                                    <th scope="col" style="width: 1%"><span class="visually-hidden">Remove</span></th>
-                                </tr>
-                            </thead>
-                            <tbody id="ingredientRows">
-                                <?php for ($i = 0; $i < 3; $i++): ?>
-                                    <tr>
-                                        <td><input name="ingredient-name[]" class="form-control form-control-sm" list="ingredientOptions" placeholder="Start typing…" aria-label="Ingredient name"></td>
-                                        <td><input name="recing-QtyNeed[]" class="form-control form-control-sm" type="number" min="0" step="0.01" aria-label="Quantity need"></td>
-                                        <td><select name="recing-UnitType[]" class="form-select form-select-sm" aria-label="Unit"><option value="">Select unit</option><?php renderUnitOptions($unitGroups); ?></select></td>
-                                        <td><button class="btn btn-outline-danger btn-sm remove-row" type="button" aria-label="Remove row"><i class="bi bi-x-lg"></i></button></td>
-                                    </tr>
-                                <?php endfor; ?>
-                            </tbody>
-                        </table>
-                    </div>
-                    <button class="btn btn-outline-primary btn-sm" id="addIngredientRow" type="button"><i class="bi bi-plus-lg me-1"></i>Add item</button>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
-                    <button class="btn btn-primary" type="submit">Save</button>
-                </div>
-            </form>
+<dialog class="cl-dialog modal" id="variantModal" aria-labelledby="variantModalTitle">
+    <h2 id="variantModalTitle" class="dialog-title">Add variant</h2>
+    <form method="post">
+        <input type="hidden" name="action" value="add_variant">
+        <input type="hidden" name="rec-Id" value="<?php echo e($recipeId); ?>">
+        <div class="variant-fields">
+            <div class="cl-field"><label for="variantId">Recipe variant ID</label><input id="variantId" name="recvar-Id" maxlength="15" required></div>
+            <div class="cl-field"><label for="variantType">Recipe variant type</label><input id="variantType" name="recvar-Type" required></div>
+            <div class="cl-field"><label for="variantServings">Servings per batch</label><input id="variantServings" name="recvar-SvgPerBatch" type="number" min="1" required></div>
         </div>
-    </div>
-</div>
-
-<!-- Add / Edit ingredient modal -->
-<div class="modal fade" id="ingredientModal" tabindex="-1" aria-labelledby="ingredientModalTitle" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-            <form method="post">
-                <input type="hidden" name="action" value="save_ingredient">
-                <input type="hidden" name="rec-Id" value="<?php echo e($recipeId); ?>">
-                <input type="hidden" name="recvar-Id" value="<?php echo e($selectedVariantId); ?>">
-                <input type="hidden" id="recingId" name="recing-Id" value="0">
-                <div class="modal-header">
-                    <h2 class="modal-title fs-5" id="ingredientModalTitle">Add ingredient</h2>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <div class="row g-3">
-                        <div class="col-12">
-                            <label for="ingredientName" class="form-label">Ingredient Name</label>
-                            <input id="ingredientName" name="ingredient-name" class="form-control" list="ingredientOptions" required>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="ingredientQuantity" class="form-label">Quantity Need</label>
-                            <input id="ingredientQuantity" name="recing-QtyNeed" class="form-control" type="number" min="0" step="0.01" required>
-                        </div>
-                        <div class="col-md-6">
-                            <label for="ingredientUnit" class="form-label">Unit</label>
-                            <select id="ingredientUnit" name="recing-UnitType" class="form-select" required><option value="">Select unit</option><?php renderUnitOptions($unitGroups); ?></select>
-                        </div>
-                    </div>
-                </div>
-                <div class="modal-footer">
-                    <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
-                    <button class="btn btn-primary" type="submit">Save</button>
-                </div>
-            </form>
+        <div class="cl-table-wrap variant-ingredients">
+            <table class="cl-table">
+                <thead><tr><th>Ingredient name</th><th>Quantity needed</th><th>Unit</th><th><span class="cl-sr-only">Remove</span></th></tr></thead>
+                <tbody id="ingredientRows"><?php for ($i = 0; $i < 3; $i++): ?><tr><td><input name="ingredient-name[]" list="ingredientOptions" aria-label="Ingredient name"></td><td><input name="recing-QtyNeed[]" type="number" min="0" step="0.01" aria-label="Quantity needed"></td><td><select name="recing-UnitType[]" aria-label="Unit"><option value="">Select unit</option><?php renderUnitOptions($unitGroups); ?></select></td><td><button class="cl-btn cl-btn-ghost cl-btn-sm remove-row" type="button" aria-label="Remove row">X</button></td></tr><?php endfor; ?></tbody>
+            </table>
         </div>
-    </div>
-</div>
-
+        <p class="add-row-line"><button class="cl-btn cl-btn-secondary cl-btn-sm" id="addIngredientRow" type="button">+ Add item</button></p>
+        <div class="cl-dialog-actions"><button class="cl-btn cl-btn-secondary cancel-modal" type="button">Cancel</button><button class="cl-btn cl-btn-primary" type="submit" <?php echo $canManageInventory ? '' : 'disabled'; ?>>Save</button></div>
+    </form>
+</dialog>
+<dialog class="cl-dialog modal" id="ingredientModal" aria-labelledby="ingredientModalTitle">
+    <h2 id="ingredientModalTitle" class="dialog-title">Add ingredient</h2>
+    <form method="post">
+        <input type="hidden" name="action" value="save_ingredient">
+        <input type="hidden" name="rec-Id" value="<?php echo e($recipeId); ?>">
+        <input type="hidden" name="recvar-Id" value="<?php echo e($selectedVariantId); ?>">
+        <input type="hidden" id="recingId" name="recing-Id" value="0">
+        <div class="cl-field"><label for="ingredientName">Ingredient name</label><input id="ingredientName" name="ingredient-name" list="ingredientOptions" required></div>
+        <div class="cl-field"><label for="ingredientQuantity">Quantity needed</label><input id="ingredientQuantity" name="recing-QtyNeed" type="number" min="0" step="0.01" required></div>
+        <div class="cl-field"><label for="ingredientUnit">Unit</label><select id="ingredientUnit" name="recing-UnitType" required><option value="">Select unit</option><?php renderUnitOptions($unitGroups); ?></select></div>
+        <div class="cl-dialog-actions"><button class="cl-btn cl-btn-secondary cancel-modal" type="button">Cancel</button><button class="cl-btn cl-btn-primary" type="submit" <?php echo $canManageInventory ? '' : 'disabled'; ?>>Save</button></div>
+    </form>
+</dialog>
 <datalist id="ingredientOptions"><?php foreach ($options as $option): ?><option value="<?php echo e($option); ?>"></option><?php endforeach; ?></datalist>
-
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 <script>
-    // Ingredient modal: Bootstrap opens it; we fill the form just before it shows.
-    // event.relatedTarget is the clicked button: a row's "Edit" (pre-fill) or "Add ingredient" (blank).
+    const variantModal = document.getElementById('variantModal');
     const ingredientModal = document.getElementById('ingredientModal');
-    ingredientModal.addEventListener('show.bs.modal', event => {
-        const trigger = event.relatedTarget;
-        const isEdit = !!(trigger && trigger.classList.contains('edit-ingredient'));
-        document.getElementById('recingId').value = isEdit ? trigger.dataset.id : '0';
-        document.getElementById('ingredientName').value = isEdit ? trigger.dataset.name : '';
-        document.getElementById('ingredientQuantity').value = isEdit ? trigger.dataset.quantity : '';
-        document.getElementById('ingredientUnit').value = isEdit ? trigger.dataset.unit : '';
-        document.getElementById('ingredientModalTitle').textContent = isEdit ? 'Edit ingredient' : 'Add ingredient';
-    });
-
-    // Size / foundation selectors reload the page for the chosen variant.
-    const variantSelector = document.querySelector('.variant-selector');
-    const sizeSelect = document.getElementById('sizeSelect');
-    const foundationSelect = document.getElementById('foundationSelect');
-    sizeSelect?.addEventListener('change', () => {
-        foundationSelect.value = '';
-        variantSelector.submit();
-    });
-    foundationSelect?.addEventListener('change', () => {
-        if (foundationSelect.value) {
-            variantSelector.submit();
-        }
-    });
-
-    // Add Variant modal: add / remove ingredient rows.
-    document.getElementById('addIngredientRow')?.addEventListener('click', () => {
-        const row = document.querySelector('#ingredientRows tr').cloneNode(true);
-        row.querySelectorAll('input').forEach(input => input.value = '');
-        row.querySelectorAll('select').forEach(select => select.value = '');
-        document.getElementById('ingredientRows').appendChild(row);
-    });
-    document.getElementById('ingredientRows')?.addEventListener('click', event => {
-        // closest() so clicks on the icon inside the button also count
-        const removeButton = event.target.closest('.remove-row');
-        if (removeButton && document.querySelectorAll('#ingredientRows tr').length > 1) {
-            removeButton.closest('tr').remove();
-        }
-    });
+    document.getElementById('openVariantModal')?.addEventListener('click', () => variantModal.showModal());
+    document.getElementById('openIngredientModal')?.addEventListener('click', () => { document.getElementById('recingId').value = '0'; document.getElementById('ingredientModalTitle').textContent = 'Add ingredient'; ingredientModal.showModal(); });
+    document.querySelectorAll('.edit-ingredient').forEach(button => button.addEventListener('click', () => { document.getElementById('recingId').value = button.dataset.id; document.getElementById('ingredientName').value = button.dataset.name; document.getElementById('ingredientQuantity').value = button.dataset.quantity; document.getElementById('ingredientUnit').value = button.dataset.unit; document.getElementById('ingredientModalTitle').textContent = 'Edit ingredient'; ingredientModal.showModal(); }));
+    document.querySelectorAll('.cancel-modal').forEach(button => button.addEventListener('click', () => button.closest('.modal').close()));
+    document.getElementById('variantSelect')?.addEventListener('change', () => document.querySelector('.variant-selector').submit());
+    document.getElementById('addIngredientRow')?.addEventListener('click', () => { const row = document.querySelector('#ingredientRows tr').cloneNode(true); row.querySelectorAll('input').forEach(input => input.value = ''); row.querySelectorAll('select').forEach(select => select.value = ''); document.getElementById('ingredientRows').appendChild(row); });
+    document.getElementById('ingredientRows')?.addEventListener('click', event => { if (event.target.classList.contains('remove-row') && document.querySelectorAll('#ingredientRows tr').length > 1) event.target.closest('tr').remove(); });
+    // Clicking the backdrop (outside the dialog box) closes it, as the old overlay did.
+    document.querySelectorAll('dialog.modal').forEach(dialog => dialog.addEventListener('click', event => {
+        const box = dialog.getBoundingClientRect();
+        const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+        if (event.target === dialog && outside) dialog.close();
+    }));
 </script>
 </body>
 </html>

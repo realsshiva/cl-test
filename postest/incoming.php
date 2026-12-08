@@ -1,5 +1,6 @@
 <?php
-require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/pos_shift_helpers.php';
+posRequireLogin();
 
 function e($value): string
 {
@@ -10,17 +11,26 @@ $error = '';
 $messageInput = $_GET['message'] ?? '';
 $message = is_string($messageInput) ? $messageInput : '';
 $embedded = ($_GET['embedded'] ?? '') === '1';
+$csrfToken = posCsrfToken();
+$managerUserId = null;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	$actionInput = $_POST['action'] ?? '';
 	$dispatchIdInput = $_POST['dl-Id'] ?? '';
 	$receivedInput = $_POST['dr-ReceivedQty'] ?? '';
 	$action = is_string($actionInput) ? $actionInput : '';
+	if ($action === 'accept_dispatch' && (posIsOwner() || posIsManager())) {
+		$managerUserId = (int)($_SESSION['pos_user_id'] ?? 0);
+	}
 	$dispatchId = is_string($dispatchIdInput)
 		? filter_var($dispatchIdInput, FILTER_VALIDATE_INT)
 		: false;
 
-	if (!in_array($action, ['accept_dispatch', 'cancel_dispatch'], true)) {
+	$submittedToken = $_POST['csrf_token'] ?? '';
+	if (!is_string($submittedToken) || !hash_equals($csrfToken, $submittedToken)) {
+		http_response_code(400);
+		$error = 'This form expired. Reload the page and try again.';
+	} elseif (!in_array($action, ['accept_dispatch', 'cancel_dispatch'], true)) {
 		$error = 'Choose a valid dispatch action.';
 	} elseif ($dispatchId === false || $dispatchId < 1) {
 		$error = 'Select a valid dispatch record.';
@@ -29,11 +39,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			|| ($receivedQuantity = filter_var($receivedInput, FILTER_VALIDATE_INT)) === false
 			|| $receivedQuantity < 0)) {
 		$error = 'Received quantity must be a whole number greater than or equal to zero.';
+	} elseif ($action === 'accept_dispatch' && posIsCashier()
+		&& ($managerUserId = posManagerAccountId($_POST['manager_username'] ?? null, $_POST['manager_password'] ?? null)) === null) {
+		http_response_code(403);
+		$error = 'Valid active Retail Manager credentials are required to receive a dispatch.';
 	} else {
+		$dispatchShiftId = posIsCashier() ? posRequireActiveShift() : null;
 		$transactionStarted = false;
 		try {
 			$conn->begin_transaction();
 			$transactionStarted = true;
+			if ($dispatchShiftId !== null) {
+				$shiftGuard = $conn->prepare(
+					'SELECT `sxm-shiftId` FROM `m16_shift_xmaster`
+					 WHERE `sxm-shiftId` = ? AND `ua-userID` = ?
+					   AND LOWER(`sxm-status`) = \'open\'
+					 FOR UPDATE'
+				);
+				$actorUserId = (int)$_SESSION['pos_user_id'];
+				$shiftGuard->bind_param('ii', $dispatchShiftId, $actorUserId);
+				$shiftGuard->execute();
+				$activeShift = $shiftGuard->get_result()->fetch_assoc();
+				$shiftGuard->close();
+				if (!$activeShift) {
+					throw new RuntimeException('The cashier shift has closed. Reload and try again.');
+				}
+			}
 
 			$dispatchLookup = $conn->prepare(
 				'SELECT dl.`fgm-Id`, dl.`dl-QtyToSend`, dl.`rec-Id`,
@@ -112,11 +143,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 						$recordQuantity = $action === 'accept_dispatch' ? $receivedQuantity : 0;
 						$recordInsert = $conn->prepare(
 							'INSERT INTO `m9-dispatch_record`
-							 (`dl-Id`, `dr-Timestamp`, `dr-ReceivedQty`, `dr-ExpiryDate`, `dr-Status`)
-							 VALUES (?, CURRENT_TIMESTAMP, ?, ?, ?)'
+							 (`dl-Id`, `sxm-shiftId`, `ua-managerUserId`, `dr-Timestamp`,
+							  `dr-ReceivedQty`, `dr-ExpiryDate`, `dr-Status`)
+							 VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)'
 						);
 						$expiryDate = (string)$finishedGood['fgm-ExpiryDate'];
-						$recordInsert->bind_param('iiss', $dispatchId, $recordQuantity, $expiryDate, $status);
+						$recordInsert->bind_param(
+							'iiiiss',
+							$dispatchId,
+							$dispatchShiftId,
+							$managerUserId,
+							$recordQuantity,
+							$expiryDate,
+							$status
+						);
 						$recordInsert->execute();
 						$recordInsert->close();
 
@@ -136,10 +176,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 							$productStockInsert = $conn->prepare(
 								'INSERT INTO `m10.2-product_stock`
-								 (`pti-Id`, `pts-Quantity`, `pts-Expiry`)
-								 VALUES (?, ?, ?)'
+								 (`pti-Id`, `sxm-shiftId`, `ua-managerUserId`,
+								  `pts-Quantity`, `pts-Expiry`)
+								 VALUES (?, ?, ?, ?, ?)'
 							);
-							$productStockInsert->bind_param('iis', $productId, $receivedQuantity, $expiryDate);
+							$productStockInsert->bind_param(
+								'iiiis',
+								$productId,
+								$dispatchShiftId,
+								$managerUserId,
+								$receivedQuantity,
+								$expiryDate
+							);
 							$productStockInsert->execute();
 							$productStockInsert->close();
 						}
@@ -206,161 +254,152 @@ $successMessages = [
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Incoming Dispatches</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-	<link rel="stylesheet" href="/cl-test/invtest/nav.css?v=20261103">
-	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+	<title>Incoming Dispatches · CakeLab POS</title>
+	<?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('pos'); ?>
+	<style>
+		.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+		.dispatch-target { margin: 0 0 4px; }
+	</style>
 </head>
-<body class="bg-body-tertiary">
+<body<?= $embedded ? ' class="cl-embedded"' : '' ?>>
 	<?php if (!$embedded): ?>
 		<?php include __DIR__ . '/pos_nav.php'; ?>
 	<?php endif; ?>
-
-	<main class="<?php echo $embedded ? '' : 'app-main'; ?>">
-		<div class="container-fluid py-4 px-3 px-lg-4">
-			<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-				<div>
-					<h1 class="<?php echo $embedded ? 'h5 fw-semibold' : 'page-title'; ?> mb-1">
-						Incoming Dispatches
-						<span class="badge rounded-pill text-bg-warning align-middle fs-6 ms-1"><?php echo number_format($pendingDispatches->num_rows); ?> pending</span>
-					</h1>
-					<p class="text-body-secondary mb-0">Confirm how many items arrived, or cancel a dispatch that never came.</p>
-				</div>
-				<a class="btn btn-outline-secondary btn-sm" href="dprecords.php"<?php echo $embedded ? ' target="_top"' : ''; ?>><i class="bi bi-journal-text me-1"></i>Dispatch Records</a>
+	<main class="cl-main">
+		<header class="cl-page-header">
+			<div>
+				<p class="cl-eyebrow">Supply</p>
+				<h1 class="cl-title">Incoming Dispatches</h1>
+				<p class="cl-subtitle">Dispatches from the kitchen waiting to be received at this branch.</p>
 			</div>
-
-			<?php if ($error !== ''): ?>
-				<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?></div>
-			<?php endif; ?>
-			<?php if (isset($successMessages[$message])): ?>
-				<div class="alert alert-success" role="status"><i class="bi bi-check-circle me-2"></i><?php echo e($successMessages[$message]); ?></div>
-			<?php endif; ?>
-
-			<div class="card border-0 shadow-sm">
-				<div class="table-responsive">
-					<table class="table table-hover align-middle mb-0">
-						<thead class="table-light">
-							<tr>
-								<th>Timestamp</th>
-								<th>Product Name</th>
-								<th>Product Variant</th>
-								<th class="text-end">Quantity</th>
-								<th>Expiration Date</th>
-								<th class="text-end">Action</th>
-							</tr>
-						</thead>
-						<tbody>
-						<?php if ($pendingDispatches->num_rows === 0): ?>
-							<tr><td colspan="6" class="text-center text-body-secondary py-5"><i class="bi bi-inbox d-block fs-2 mb-2"></i>There are no pending dispatches.</td></tr>
-						<?php else: ?>
-							<?php while ($dispatch = $pendingDispatches->fetch_assoc()): ?>
-								<tr>
-									<td class="text-nowrap"><?php echo e($dispatch['dl-Timestamp']); ?></td>
-									<td class="fw-medium"><?php echo e($dispatch['rec-Name']); ?></td>
-									<td><?php echo e($dispatch['recvar-Type'] ?? 'Unknown variant'); ?></td>
-									<td class="text-end"><?php echo e($dispatch['dl-QtyToSend']); ?></td>
-									<td class="text-nowrap"><?php echo e($dispatch['fgm-ExpiryDate']); ?></td>
-									<td class="text-end">
-										<div class="d-inline-flex flex-wrap justify-content-end gap-2">
-											<button class="btn btn-success btn-sm accept-button" type="button"
-												data-bs-toggle="modal" data-bs-target="#accept-modal"
-												data-id="<?php echo e($dispatch['dl-Id']); ?>"
-												data-product="<?php echo e($dispatch['rec-Name']); ?>"
-												data-variant="<?php echo e($dispatch['recvar-Type'] ?? 'Unknown variant'); ?>"
-												data-quantity="<?php echo e($dispatch['dl-QtyToSend']); ?>"><i class="bi bi-check-lg me-1"></i>Accept</button>
-											<button class="btn btn-outline-danger btn-sm cancel-button" type="button"
-												data-bs-toggle="modal" data-bs-target="#cancel-modal"
-												data-id="<?php echo e($dispatch['dl-Id']); ?>"
-												data-product="<?php echo e($dispatch['rec-Name']); ?>"
-												data-variant="<?php echo e($dispatch['recvar-Type'] ?? 'Unknown variant'); ?>"><i class="bi bi-x-lg me-1"></i>Cancel</button>
-										</div>
-									</td>
-								</tr>
-							<?php endwhile; ?>
-						<?php endif; ?>
-						</tbody>
-					</table>
-				</div>
+			<div class="cl-page-actions">
+				<a class="cl-btn cl-btn-secondary" href="<?= $embedded ? 'records.php?view=dispatches" target="_top' : 'dprecords.php' ?>"><?= clIcon('history') ?>Dispatch records</a>
 			</div>
+		</header>
+		<?php if ($error !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
+		<?php if (isset($successMessages[$message])): ?><div class="cl-alert cl-alert-success" role="status"><?php echo e($successMessages[$message]); ?></div><?php endif; ?>
+		<div class="cl-table-wrap">
+			<table class="cl-table">
+				<thead>
+					<tr>
+						<th>Timestamp</th>
+						<th>Product name</th>
+						<th>Product variant</th>
+						<th class="cl-num">Quantity</th>
+						<th>Expiration date</th>
+						<th>Action</th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php if ($pendingDispatches->num_rows === 0): ?>
+					<tr><td colspan="6" class="cl-empty"><strong>No pending dispatches</strong>New dispatches from the kitchen will appear here.</td></tr>
+				<?php else: ?>
+					<?php while ($dispatch = $pendingDispatches->fetch_assoc()): ?>
+						<tr>
+							<td class="cl-muted"><?php echo e($dispatch['dl-Timestamp']); ?></td>
+							<td class="cl-strong"><?php echo e($dispatch['rec-Name']); ?></td>
+							<td><?php echo e($dispatch['recvar-Type'] ?? 'Unknown variant'); ?></td>
+							<td class="cl-num"><?php echo e($dispatch['dl-QtyToSend']); ?></td>
+							<td><?php echo e($dispatch['fgm-ExpiryDate']); ?></td>
+							<td>
+								<div class="actions">
+									<button class="cl-btn cl-btn-primary cl-btn-sm accept-button" type="button"
+										data-id="<?php echo e($dispatch['dl-Id']); ?>"
+										data-product="<?php echo e($dispatch['rec-Name']); ?>"
+										data-variant="<?php echo e($dispatch['recvar-Type'] ?? 'Unknown variant'); ?>"
+										data-quantity="<?php echo e($dispatch['dl-QtyToSend']); ?>">Accept</button>
+									<button class="cl-btn cl-btn-danger-outline cl-btn-sm cancel-button" type="button"
+										data-id="<?php echo e($dispatch['dl-Id']); ?>"
+										data-product="<?php echo e($dispatch['rec-Name']); ?>"
+										data-variant="<?php echo e($dispatch['recvar-Type'] ?? 'Unknown variant'); ?>">Cancel</button>
+								</div>
+							</td>
+						</tr>
+					<?php endwhile; ?>
+				<?php endif; ?>
+				</tbody>
+			</table>
 		</div>
 	</main>
 
-	<div class="modal fade" id="accept-modal" tabindex="-1" aria-labelledby="accept-title" aria-hidden="true">
-		<div class="modal-dialog modal-dialog-centered">
-			<div class="modal-content">
-				<form method="post" action="incoming.php<?php echo $embedded ? '?embedded=1' : ''; ?>">
-					<div class="modal-header">
-						<h2 class="modal-title fs-5" id="accept-title"><i class="bi bi-box-arrow-in-down me-2 text-success"></i>Confirm received dispatch</h2>
-						<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-					</div>
-					<div class="modal-body">
-						<input type="hidden" name="action" value="accept_dispatch">
-						<input type="hidden" name="dl-Id" id="accept-dispatch-id">
-						<p id="accept-product" class="fw-semibold mb-1"></p>
-						<p class="text-body-secondary mb-3">Dispatched quantity: <strong id="accept-target" class="text-body"></strong></p>
-						<label for="received-quantity" class="form-label">Received Quantity</label>
-						<input id="received-quantity" class="form-control" name="dr-ReceivedQty" type="number" min="0" step="1" required>
-						<div class="form-text">Enter 0 if nothing usable arrived.</div>
-					</div>
-					<div class="modal-footer">
-						<button class="btn btn-outline-secondary close-modal" type="button" data-bs-dismiss="modal">Cancel</button>
-						<button class="btn btn-success" type="submit"><i class="bi bi-check-lg me-1"></i>Confirm</button>
-					</div>
-				</form>
+	<dialog class="cl-dialog modal" id="accept-modal" aria-labelledby="accept-title">
+		<h2 id="accept-title">Confirm received dispatch</h2>
+		<p id="accept-product" class="cl-muted"></p>
+		<p class="dispatch-target">Dispatched quantity: <strong id="accept-target"></strong></p>
+		<form method="post" action="incoming.php<?php echo $embedded ? '?embedded=1' : ''; ?>">
+			<input type="hidden" name="csrf_token" value="<?php echo e($csrfToken); ?>">
+			<input type="hidden" name="action" value="accept_dispatch">
+			<input type="hidden" name="dl-Id" id="accept-dispatch-id">
+			<div class="cl-field">
+				<label for="received-quantity">Received quantity</label>
+				<input id="received-quantity" name="dr-ReceivedQty" type="number" min="0" step="1" required>
 			</div>
-		</div>
-	</div>
-
-	<div class="modal fade" id="cancel-modal" tabindex="-1" aria-labelledby="cancel-title" aria-hidden="true">
-		<div class="modal-dialog modal-dialog-centered">
-			<div class="modal-content">
-				<form method="post" action="incoming.php<?php echo $embedded ? '?embedded=1' : ''; ?>">
-					<div class="modal-header">
-						<h2 class="modal-title fs-5" id="cancel-title"><i class="bi bi-exclamation-triangle me-2 text-danger"></i>Cancel this dispatch?</h2>
-						<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-					</div>
-					<div class="modal-body">
-						<input type="hidden" name="action" value="cancel_dispatch">
-						<input type="hidden" name="dl-Id" id="cancel-dispatch-id">
-						<p id="cancel-product" class="fw-semibold mb-1"></p>
-						<p class="text-body-secondary mb-0">Finished-goods stock will not change.</p>
-					</div>
-					<div class="modal-footer">
-						<button class="btn btn-outline-secondary close-modal" type="button" data-bs-dismiss="modal">Keep Pending</button>
-						<button class="btn btn-danger" type="submit">Confirm Cancel</button>
-					</div>
-				</form>
+			<?php if (posIsCashier()): ?>
+				<div class="cl-field">
+					<label for="accept-manager-username">Retail Manager username</label>
+					<input id="accept-manager-username" name="manager_username" autocomplete="username" required>
+				</div>
+				<div class="cl-field">
+					<label for="accept-manager-password">Retail Manager password</label>
+					<input id="accept-manager-password" name="manager_password" type="password" autocomplete="current-password" required>
+				</div>
+			<?php endif; ?>
+			<div class="cl-dialog-actions">
+				<button class="cl-btn cl-btn-secondary close-modal" type="button">Cancel</button>
+				<button class="cl-btn cl-btn-primary" type="submit">Confirm</button>
 			</div>
-		</div>
-	</div>
+		</form>
+	</dialog>
 
-	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+	<dialog class="cl-dialog modal" id="cancel-modal" aria-labelledby="cancel-title">
+		<h2 id="cancel-title">Cancel this dispatch?</h2>
+		<p id="cancel-product" class="cl-muted"></p>
+		<form method="post" action="incoming.php<?php echo $embedded ? '?embedded=1' : ''; ?>">
+			<input type="hidden" name="csrf_token" value="<?php echo e($csrfToken); ?>">
+			<input type="hidden" name="action" value="cancel_dispatch">
+			<input type="hidden" name="dl-Id" id="cancel-dispatch-id">
+			<div class="cl-dialog-actions">
+				<button class="cl-btn cl-btn-secondary close-modal" type="button">Keep pending</button>
+				<button class="cl-btn cl-btn-danger" type="submit">Confirm cancel</button>
+			</div>
+		</form>
+	</dialog>
 	<script>
 		const acceptModal = document.getElementById('accept-modal');
 		const cancelModal = document.getElementById('cancel-modal');
-		const receivedInput = document.getElementById('received-quantity');
-
-		// Fill the accept form with the row's data before the Bootstrap modal opens.
-		acceptModal.addEventListener('show.bs.modal', (event) => {
-			const button = event.relatedTarget;
-			if (!button || !button.classList.contains('accept-button')) return;
-			const quantity = button.dataset.quantity;
-			document.getElementById('accept-dispatch-id').value = button.dataset.id;
-			document.getElementById('accept-product').textContent =
-				button.dataset.product + ' — ' + button.dataset.variant;
-			document.getElementById('accept-target').textContent = quantity;
-			receivedInput.max = quantity;
-			receivedInput.value = quantity;
+		document.querySelectorAll('.accept-button').forEach((button) => {
+			button.addEventListener('click', () => {
+				const quantity = button.dataset.quantity;
+				document.getElementById('accept-dispatch-id').value = button.dataset.id;
+				document.getElementById('accept-product').textContent =
+					button.dataset.product + ' — ' + button.dataset.variant;
+				document.getElementById('accept-target').textContent = quantity;
+				const receivedInput = document.getElementById('received-quantity');
+				receivedInput.max = quantity;
+				receivedInput.value = quantity;
+				acceptModal.showModal();
+				receivedInput.focus();
+			});
 		});
-		acceptModal.addEventListener('shown.bs.modal', () => receivedInput.focus());
-
-		cancelModal.addEventListener('show.bs.modal', (event) => {
-			const button = event.relatedTarget;
-			if (!button || !button.classList.contains('cancel-button')) return;
-			document.getElementById('cancel-dispatch-id').value = button.dataset.id;
-			document.getElementById('cancel-product').textContent =
-				button.dataset.product + ' — ' + button.dataset.variant;
+		document.querySelectorAll('.cancel-button').forEach((button) => {
+			button.addEventListener('click', () => {
+				document.getElementById('cancel-dispatch-id').value = button.dataset.id;
+				document.getElementById('cancel-product').textContent =
+					button.dataset.product + ' — ' + button.dataset.variant;
+				cancelModal.showModal();
+			});
+		});
+		document.querySelectorAll('.close-modal').forEach((button) => {
+			button.addEventListener('click', () => button.closest('.modal').close());
+		});
+		document.querySelectorAll('.modal').forEach((modal) => {
+			modal.addEventListener('click', (event) => {
+				// A click on the backdrop lands on the dialog itself, outside its box.
+				if (event.target !== modal) return;
+				const box = modal.getBoundingClientRect();
+				if (event.clientX < box.left || event.clientX > box.right
+					|| event.clientY < box.top || event.clientY > box.bottom) modal.close();
+			});
 		});
 	</script>
 </body>

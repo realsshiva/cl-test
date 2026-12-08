@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/auth.php';
+invtestRequireLogin();
 require_once __DIR__ . '/db.php';
 
 function e($value): string
@@ -59,10 +61,9 @@ if ($batchId === false || $batchId < 1) {
 			$transactionStarted = true;
 
 			$lookup = $conn->prepare(
-				'SELECT b.`prodbatch-Qty`, b.`recvar-Id`, v.`recvar-RecCost`, d.`ccd-Id`
+				'SELECT b.`prodbatch-Qty`, b.`recvar-Id`, v.`recvar-RecCost`
 				 FROM `m3-production_batch` b
 				 JOIN `m222-recipe_variant3` v ON v.`recvar-Id` = b.`recvar-Id`
-				 LEFT JOIN `m3.1-custom_cake_design` d ON d.`prodbatch-Id` = b.`prodbatch-Id`
 				 WHERE b.`prodbatch-Id` = ? AND b.`prodbatch-Status` = \'Pending\' FOR UPDATE'
 			);
 			$lookup->bind_param('i', $batchId);
@@ -93,9 +94,7 @@ if ($batchId === false || $batchId < 1) {
 				$recipeQuery->close();
 
 				$inventoryError = '';
-				// Custom cakes from the Cake Builder don't need ingredients; any that are set up are still deducted.
-				$isCustomCake = $batch['ccd-Id'] !== null;
-				if (count($recipeRows) === 0 && !$isCustomCake) {
+				if (count($recipeRows) === 0) {
 					$inventoryError = 'This recipe has no ingredients configured, so its stock cannot be deducted.';
 				}
 
@@ -251,67 +250,89 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' && $batch) {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Production Log</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-	<link rel="stylesheet" href="/cl-test/invtest/nav.css">
-	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+	<title>Production Log · CakeLab Inventory</title>
+	<?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
+	<style>
+		.cl-main { max-width: 1100px; }
+		.modal { display: flex; position: fixed; z-index: 1000; inset: 0; align-items: center; justify-content: center; padding: 20px; overflow-y: auto; background: rgba(var(--cl-shadow-rgb), .48); backdrop-filter: blur(2px); }
+		.modal-panel { width: min(100%, 760px); max-height: calc(100vh - 40px); overflow-y: auto; padding: 26px; background: var(--cl-surface); border: 1px solid var(--cl-border); border-radius: var(--cl-radius-lg); box-shadow: var(--cl-shadow-lg); }
+		.modal-panel h2 { margin: 0 0 14px; font-size: 1.25rem; }
+		.modal-panel form { margin: 0; }
+		.batch-details { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin: 0 0 18px; padding: 12px 16px; background: var(--cl-surface-2); border: 1px solid var(--cl-border); border-radius: var(--cl-radius); }
+		.batch-name { color: var(--cl-ink); font-weight: 700; }
+		.batch-quantity { color: var(--cl-muted); white-space: nowrap; }
+		.log-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+		.log-section { min-width: 0; padding: 16px 18px 4px; border: 1px solid var(--cl-border); border-radius: var(--cl-radius); }
+		.section-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+		.section-heading h3 { margin: 0; }
+		@media (max-width: 560px) {
+			.modal-panel { padding: 20px; }
+			.log-sections { grid-template-columns: 1fr; }
+			.batch-details { align-items: flex-start; flex-direction: column; gap: 4px; }
+		}
+	</style>
 </head>
-<body class="bg-body-tertiary">
+<body>
 <?php include 'nav.php'; ?>
-
-<main class="app-main">
-	<div class="container-fluid py-4 px-3 px-lg-4">
-		<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
-			<h1 class="page-title mb-0">Production Log</h1>
-			<a class="btn btn-outline-secondary" href="prodqueue.php"><i class="bi bi-arrow-left me-1"></i>Back to Production Queue</a>
+<main class="cl-main">
+	<header class="cl-page-header">
+		<div>
+			<?= clCrumbs([['Production', '/cl-test/invtest/prodform.php'], ['Production queue', '/cl-test/invtest/prodqueue.php'], ['Production log']]) ?>
+			<h1 class="cl-title">Production log</h1>
+			<p class="cl-subtitle">Record how many items in a batch succeeded or were lost.</p>
 		</div>
-
-		<?php if ($error !== ''): ?>
-			<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?></div>
-		<?php endif; ?>
-
-		<?php if ($batch): ?>
-			<div class="card border-0 shadow-sm" style="max-width: 560px;">
-				<div class="card-header bg-body border-bottom py-3">
-					<h2 class="h6 mb-1" id="production-log-title"><?php echo e($batch['prodbatch-Name']); ?></h2>
-					<div class="small text-body-secondary">Planned quantity: <?php echo e($batch['prodbatch-Qty']); ?></div>
-				</div>
-				<form method="post" action="prodlog.php" aria-labelledby="production-log-title">
-					<div class="card-body">
-						<input type="hidden" name="prodbatch-Id" value="<?php echo e($batch['prodbatch-Id']); ?>">
-						<div class="row g-3">
-							<div class="col-12 col-sm-6">
-								<label for="success-quantity" class="form-label">Success</label>
-								<input id="success-quantity" class="form-control" name="prodlog-QtySuccess" type="number" min="0" step="1" value="<?php echo e($successQuantity); ?>" required>
-							</div>
-							<div class="col-12 col-sm-6">
-								<label for="best-before" class="form-label">Best Before</label>
-								<input id="best-before" class="form-control" name="prodlog-ExpiryDate" type="date" value="<?php echo e($expiryDate); ?>" required>
-							</div>
-							<div class="col-12 col-sm-6">
-								<label for="error-quantity" class="form-label">Error</label>
-								<input id="error-quantity" class="form-control" name="prodlog-QtyError" type="number" min="0" step="1" value="<?php echo e($errorQuantity); ?>" required>
-							</div>
-							<div class="col-12">
-								<label for="reason" class="form-label">Reason</label>
-								<input id="reason" class="form-control" name="prodlog-Reason" type="text" value="<?php echo e($reason); ?>" <?php echo (int)$errorQuantity > 0 ? 'required' : ''; ?>>
-								<div class="form-text">Required when Error is more than zero.</div>
-							</div>
-						</div>
-					</div>
-					<div class="card-footer bg-body d-flex justify-content-end gap-2 py-3">
-						<a class="btn btn-outline-secondary" href="prodqueue.php">Cancel</a>
-						<button class="btn btn-primary" type="submit"><i class="bi bi-check2-circle me-1"></i>Confirm</button>
-					</div>
-				</form>
-			</div>
-		<?php endif; ?>
-	</div>
+	</header>
+	<?php if ($error !== '' && !$batch): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 <?php if ($batch): ?>
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby="production-log-title">
+	<div class="modal-panel">
+		<h2 id="production-log-title">Production log</h2>
+		<?php if ($error !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
+		<div class="batch-details">
+			<span class="batch-name"><?php echo e($batch['prodbatch-Name']); ?></span>
+			<span class="batch-quantity">Batch qty: <?php echo e($batch['prodbatch-Qty']); ?></span>
+		</div>
+		<form method="post" action="prodlog.php">
+			<input type="hidden" name="prodbatch-Id" value="<?php echo e($batch['prodbatch-Id']); ?>">
+			<div class="log-sections">
+				<section class="log-section" aria-labelledby="success-title">
+					<div class="section-heading">
+						<h3 id="success-title">Success</h3>
+						<span class="cl-tag cl-tag-success destination-label">Finished Goods</span>
+					</div>
+					<div class="cl-field field">
+						<label for="success-quantity">Qty</label>
+						<input id="success-quantity" name="prodlog-QtySuccess" type="number" min="0" step="1" value="<?php echo e($successQuantity); ?>" required>
+					</div>
+					<div class="cl-field field">
+						<label for="best-before">Best before</label>
+						<input id="best-before" name="prodlog-ExpiryDate" type="date" value="<?php echo e($expiryDate); ?>" required>
+					</div>
+				</section>
+				<section class="log-section" aria-labelledby="error-title">
+					<div class="section-heading">
+						<h3 id="error-title">Error</h3>
+						<span class="cl-tag cl-tag-danger destination-label">Waste Log</span>
+					</div>
+					<div class="cl-field field">
+						<label for="error-quantity">Qty</label>
+						<input id="error-quantity" name="prodlog-QtyError" type="number" min="0" step="1" value="<?php echo e($errorQuantity); ?>" required>
+					</div>
+					<div class="cl-field field">
+						<label for="reason">Reason</label>
+						<input id="reason" name="prodlog-Reason" type="text" maxlength="255" value="<?php echo e($reason); ?>" <?php echo (int)$errorQuantity > 0 ? 'required' : ''; ?>>
+					</div>
+				</section>
+			</div>
+			<div class="cl-dialog-actions">
+				<a class="cl-btn cl-btn-secondary" href="prodqueue.php">Cancel</a>
+				<button class="cl-btn cl-btn-primary" type="submit">Confirm</button>
+			</div>
+		</form>
+	</div>
+</div>
 <script>
 	const errorQuantity = document.getElementById('error-quantity');
 	const reason = document.getElementById('reason');

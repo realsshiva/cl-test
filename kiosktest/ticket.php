@@ -28,9 +28,8 @@ try {
     $ticketItems = [];
     $itemStatement = $conn->prepare(
         'SELECT i.`kci-ProductName`, i.`kci-Quantity`, i.`kci-LineTotal`,
-                (c.`kcc-Id` IS NOT NULL) AS `is_custom`
+                0 AS `is_custom`
          FROM `m14.2-kioskcart_item` i
-         LEFT JOIN `m14.4-kioskcart_customcake` c ON c.`kci-ItemId` = i.`kci-ItemId`
          WHERE i.`kcm-OrderId` = ?
          ORDER BY i.`kci-ItemId`'
     );

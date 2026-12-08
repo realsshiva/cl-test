@@ -1,5 +1,8 @@
 <?php
+require_once __DIR__ . '/auth.php';
+invtestRequireLogin();
 require_once __DIR__ . '/db.php';
+$canManageInventory = invtestCanManageInventory();
 
 function e($value): string
 {
@@ -86,8 +89,9 @@ if ($page === false || $page < 1) {
 
 $transactionStarted = false;
 try {
-	$conn->begin_transaction();
-	$transactionStarted = true;
+	if ($canManageInventory) {
+		$conn->begin_transaction();
+		$transactionStarted = true;
 
 	$productionErrors = $conn->query(
 		'SELECT pl.`prodlog-Id`, pl.`prodlog-QtyError`, pl.`prodlog-Reason`, v.`recvar-RecCost`
@@ -170,8 +174,9 @@ try {
 	}
 	$expiredIngredients->free();
 
-	$conn->commit();
-	$transactionStarted = false;
+		$conn->commit();
+		$transactionStarted = false;
+	}
 
 	$summaryQuery = $conn->prepare(
 		'SELECT COUNT(*) AS `record-count`,
@@ -243,117 +248,101 @@ $paginationQuery = [
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Waste Log</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-	<link rel="stylesheet" href="/cl-test/invtest/nav.css">
-	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+	<title>Waste Log · CakeLab Inventory</title>
+	<?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
+	<style>
+		.cl-main { padding-bottom: 110px; }
+		.cl-table .cl-num { text-align: right; }
+		.nowrap { white-space: nowrap; }
+		.waste-item { min-width: 180px; }
+		.filters { align-items: flex-end; gap: 12px 24px; }
+		.filters fieldset { margin: 0; padding: 0; border: 0; }
+		.filters legend { padding: 0; margin-bottom: 6px; color: var(--cl-text-2); font-size: .85rem; font-weight: 600; }
+		.period-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-height: 40px; }
+		.pagination { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin: 20px 0 8px; }
+		.pagination .cl-btn[aria-disabled="true"] { pointer-events: none; }
+		.pagination-summary { width: 100%; margin: 0 0 4px; color: var(--cl-muted); font-size: .9rem; text-align: center; }
+		p.pagination-summary { margin-top: 14px; }
+		.summary-footer { position: fixed; z-index: 10; right: 0; bottom: 0; left: var(--cl-side-width); display: flex; justify-content: flex-end; gap: 32px; padding: 14px 40px; border-top: 1px solid var(--cl-border); background: var(--cl-surface); box-shadow: var(--cl-shadow); color: var(--cl-muted); }
+		.summary-footer strong { margin-left: 6px; color: var(--cl-ink); font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+		@media (max-width: 900px) {
+			.summary-footer { left: 0; justify-content: space-between; gap: 12px; padding: 12px 18px; }
+		}
+	</style>
 </head>
-<body class="bg-body-tertiary">
+<body>
 <?php include 'nav.php'; ?>
-
-<main class="app-main d-flex flex-column">
-	<div class="container-fluid flex-grow-1 py-4 px-3 px-lg-4">
-		<h1 class="page-title mb-4">Waste Log</h1>
-
-		<?php if ($error !== ''): ?>
-			<div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?></div>
-		<?php endif; ?>
-
-		<div class="card border-0 shadow-sm mb-4">
-			<div class="card-body">
-				<form class="row g-3 align-items-end" method="get" action="waste.php">
-					<div class="col-12 col-sm-auto">
-						<label for="filter-date" class="form-label">Choose date</label>
-						<input id="filter-date" class="form-control" name="date" type="date" value="<?php echo e($selectedDate); ?>" required>
-					</div>
-					<fieldset class="col-12 col-sm-auto">
-						<legend class="form-label float-none w-auto">Timeframe</legend>
-						<div class="btn-group flex-wrap" role="group">
-							<?php foreach (['day' => 'Day', 'week' => 'Week', 'month' => 'Month', 'year' => 'Year'] as $periodValue => $periodLabel): ?>
-								<input class="btn-check" type="radio" name="period" id="period-<?php echo e($periodValue); ?>" value="<?php echo e($periodValue); ?>" autocomplete="off" <?php echo $period === $periodValue ? 'checked' : ''; ?>>
-								<label class="btn btn-outline-primary" for="period-<?php echo e($periodValue); ?>"><?php echo e($periodLabel); ?></label>
-							<?php endforeach; ?>
-						</div>
-					</fieldset>
-					<div class="col-12 col-sm-auto">
-						<button class="btn btn-primary" type="submit"><i class="bi bi-funnel me-1"></i>Filter</button>
-					</div>
-				</form>
-			</div>
+<main class="cl-main">
+	<header class="cl-page-header">
+		<div>
+			<p class="cl-eyebrow">Records</p>
+			<h1 class="cl-title">Waste log</h1>
+			<p class="cl-subtitle">Expired stock and production errors, with what they cost.</p>
 		</div>
-
-		<div class="card border-0 shadow-sm">
-			<div class="table-responsive">
-				<table class="table table-hover align-middle mb-0">
-					<thead class="table-light">
-						<tr>
-							<th>Date</th>
-							<th>Source</th>
-							<th>Item</th>
-							<th class="text-end">Quantity</th>
-							<th class="text-end">Unit Cost</th>
-							<th class="text-end">Total Cost</th>
-							<th>Outcome</th>
-						</tr>
-					</thead>
-					<tbody>
-					<?php if (count($rows) === 0): ?>
-						<tr><td colspan="7" class="text-center text-body-secondary py-4">No waste records were found for this timeframe.</td></tr>
-					<?php else: ?>
-						<?php foreach ($rows as $row): ?>
-							<tr>
-								<td class="text-nowrap"><?php echo e($row['waste-Timestamp']); ?></td>
-								<td><?php echo e($row['source']); ?></td>
-								<td><?php echo e($row['item'] ?? 'Unknown item'); ?></td>
-								<td class="text-end text-nowrap"><?php echo e($row['quantity']); ?></td>
-								<td class="text-end text-nowrap"><?php echo number_format((float)$row['waste-UnitCost'], 2); ?></td>
-								<td class="text-end text-nowrap"><?php echo number_format((float)$row['waste-TotalCost'], 2); ?></td>
-								<td><?php echo e($row['outcome']); ?></td>
-							</tr>
-						<?php endforeach; ?>
-					<?php endif; ?>
-					</tbody>
-				</table>
-			</div>
+	</header>
+	<?php if ($error !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
+	<form class="cl-toolbar filters" method="get" action="waste.php">
+		<div class="cl-field date-field">
+			<label for="filter-date">Choose date</label>
+			<input id="filter-date" name="date" type="date" value="<?php echo e($selectedDate); ?>" required>
 		</div>
-
-		<?php if ($totalPages > 1): ?>
+		<fieldset>
+			<legend>Timeframe</legend>
+			<div class="period-options">
+				<?php foreach (['day' => 'Day', 'week' => 'Week', 'month' => 'Month', 'year' => 'Year'] as $periodValue => $periodLabel): ?>
+					<label class="cl-check"><input type="radio" name="period" value="<?php echo e($periodValue); ?>" <?php echo $period === $periodValue ? 'checked' : ''; ?>> <?php echo e($periodLabel); ?></label>
+				<?php endforeach; ?>
+			</div>
+		</fieldset>
+		<button class="cl-btn cl-btn-primary" type="submit">Filter</button>
+	</form>
+	<div class="cl-table-wrap">
+		<table class="cl-table">
+			<thead><tr><th>Date</th><th>Source</th><th>Item</th><th class="cl-num">Quantity</th><th class="cl-num">Unit cost</th><th class="cl-num">Total cost</th><th>Outcome</th></tr></thead>
+			<tbody>
+			<?php if (count($rows) === 0): ?>
+				<tr><td colspan="7" class="cl-empty"><strong>No waste records</strong>No waste records were found for this timeframe.</td></tr>
+			<?php else: ?>
+				<?php foreach ($rows as $row): ?>
+					<tr>
+						<td class="cl-muted nowrap"><?php echo e($row['waste-Timestamp']); ?></td>
+						<td><span class="cl-tag cl-tag-neutral cl-tag-plain"><?php echo e($row['source']); ?></span></td>
+						<td class="cl-strong waste-item"><?php echo e($row['item'] ?? 'Unknown item'); ?></td>
+						<td class="cl-num"><?php echo e($row['quantity']); ?></td>
+						<td class="cl-num"><?php echo number_format((float)$row['waste-UnitCost'], 2); ?></td>
+						<td class="cl-num"><?php echo number_format((float)$row['waste-TotalCost'], 2); ?></td>
+						<td><?php echo e($row['outcome']); ?></td>
+					</tr>
+				<?php endforeach; ?>
+			<?php endif; ?>
+			</tbody>
+		</table>
+	</div>
+	<?php if ($totalPages > 1): ?>
+		<nav class="pagination" aria-label="Waste log pages">
+			<div class="pagination-summary">
+				Showing <?php echo number_format(($page - 1) * $rowsPerPage + 1); ?>-<?php echo number_format(min($page * $rowsPerPage, $totalRecords)); ?>
+				of <?php echo number_format($totalRecords); ?> records
+			</div>
 			<?php
 			$previousPage = $page - 1;
 			$nextPage = $page + 1;
 			?>
-			<p class="small text-body-secondary text-center mt-4 mb-2">
-				Showing <?php echo number_format(($page - 1) * $rowsPerPage + 1); ?>-<?php echo number_format(min($page * $rowsPerPage, $totalRecords)); ?>
-				of <?php echo number_format($totalRecords); ?> records
-			</p>
-			<nav aria-label="Waste log pages">
-				<ul class="pagination justify-content-center flex-wrap mb-0">
-					<li class="page-item<?php echo $page === 1 ? ' disabled' : ''; ?>">
-						<a class="page-link" href="waste.php?<?php echo e(http_build_query($paginationQuery + ['page' => max(1, $previousPage)])); ?>"<?php echo $page === 1 ? ' aria-disabled="true" tabindex="-1"' : ''; ?>>Previous</a>
-					</li>
-					<?php for ($pageNumber = 1; $pageNumber <= $totalPages; $pageNumber++): ?>
-						<li class="page-item<?php echo $pageNumber === $page ? ' active' : ''; ?>">
-							<a class="page-link" href="waste.php?<?php echo e(http_build_query($paginationQuery + ['page' => $pageNumber])); ?>"<?php echo $pageNumber === $page ? ' aria-current="page"' : ''; ?>><?php echo $pageNumber; ?></a>
-						</li>
-					<?php endfor; ?>
-					<li class="page-item<?php echo $page === $totalPages ? ' disabled' : ''; ?>">
-						<a class="page-link" href="waste.php?<?php echo e(http_build_query($paginationQuery + ['page' => min($totalPages, $nextPage)])); ?>"<?php echo $page === $totalPages ? ' aria-disabled="true" tabindex="-1"' : ''; ?>>Next</a>
-					</li>
-				</ul>
-			</nav>
-		<?php elseif ($totalRecords > 0): ?>
-			<p class="small text-body-secondary text-center mt-3 mb-0">Showing <?php echo number_format($totalRecords); ?> records</p>
-		<?php endif; ?>
-	</div>
-
-	<!-- Totals bar: sticks to the bottom of the screen and follows the sidebar offset of .app-main -->
-	<footer class="sticky-bottom bg-body border-top shadow-sm px-3 px-lg-4 py-3 d-flex flex-wrap justify-content-end gap-3 gap-sm-4" aria-live="polite">
-		<div>Total Items: <strong class="text-success-emphasis"><?php echo number_format($totalItems); ?></strong></div>
-		<div>Total Loss: <strong class="text-success-emphasis"><?php echo number_format($totalLoss, 2); ?></strong></div>
-	</footer>
+			<a class="cl-btn cl-btn-secondary cl-btn-sm" href="waste.php?<?php echo e(http_build_query($paginationQuery + ['page' => max(1, $previousPage)])); ?>" aria-disabled="<?php echo $page === 1 ? 'true' : 'false'; ?>">Previous</a>
+			<?php for ($pageNumber = 1; $pageNumber <= $totalPages; $pageNumber++): ?>
+				<a class="cl-btn cl-btn-sm <?php echo $pageNumber === $page ? 'cl-btn-primary' : 'cl-btn-secondary'; ?>" href="waste.php?<?php echo e(http_build_query($paginationQuery + ['page' => $pageNumber])); ?>" <?php echo $pageNumber === $page ? 'aria-current="page"' : ''; ?>>
+					<?php echo $pageNumber; ?>
+				</a>
+			<?php endfor; ?>
+			<a class="cl-btn cl-btn-secondary cl-btn-sm" href="waste.php?<?php echo e(http_build_query($paginationQuery + ['page' => min($totalPages, $nextPage)])); ?>" aria-disabled="<?php echo $page === $totalPages ? 'true' : 'false'; ?>">Next</a>
+		</nav>
+	<?php elseif ($totalRecords > 0): ?>
+		<p class="pagination-summary">Showing <?php echo number_format($totalRecords); ?> records</p>
+	<?php endif; ?>
 </main>
-
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+<footer class="summary-footer" aria-live="polite">
+	<div>Total items <strong><?php echo number_format($totalItems); ?></strong></div>
+	<div>Total loss <strong><?php echo number_format($totalLoss, 2); ?></strong></div>
+</footer>
 </body>
 </html>

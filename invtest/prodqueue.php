@@ -1,7 +1,8 @@
 <?php
+require_once __DIR__ . '/auth.php';
+invtestRequireLogin();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/history_log.php';
-require_once __DIR__ . '/cake_options.php';
 
 function e($value): string
 {
@@ -75,13 +76,17 @@ function ingredientRows(mysqli $conn, string $variantId, int $batchQuantity): ar
 		$stockQuery->execute();
 		$stockQuery->bind_result($stockQuantity, $stockUnit);
 		$stockBase = 0.0;
-		while ($stockQuery->fetch()) $stockBase += (float)$stockQuantity * unitFactor((string)$stockUnit);
+		$stockFamily = unitFamily((string)$row['ingmaster-UnitType']);
+		while ($stockQuery->fetch()) {
+			if (unitFamily((string)$stockUnit) === $stockFamily) {
+				$stockBase += (float)$stockQuantity * unitFactor((string)$stockUnit);
+			}
+		}
 		$stockQuery->close();
 
 		$requiredQuantity = (float)$row['recing-QtyNeed'] * $batchQuantity;
 		$requiredBase = $requiredQuantity * unitFactor((string)$row['recing-UnitType']);
 		$requiredFamily = unitFamily((string)$row['recing-UnitType']);
-		$stockFamily = unitFamily((string)$row['ingmaster-UnitType']);
 		$thresholdBase = (float)$row['ingmaster-Threshold'] * unitFactor((string)$row['ingmaster-UnitType']);
 		$status = $stockBase <= 0.0 ? 'Out of Stock' : ($stockBase <= $thresholdBase ? 'Low' : 'OK');
 		$ingredients[] = [
@@ -162,25 +167,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 		redirectQueue($changed ? 'cancelled' : 'unchanged');
 	} elseif ($action === 'update_batch' && $batchId !== false && $batchId > 0) {
 		$quantity = filter_var($_POST['prodbatch-Qty'] ?? '', FILTER_VALIDATE_INT);
-		// Cakes from the Cake Builder keep their own name; their variants live in variant2/variant3.
-		$customCheck = $conn->prepare('SELECT 1 FROM `m3.1-custom_cake_design` WHERE `prodbatch-Id` = ? LIMIT 1');
-		$customCheck->bind_param('i', $batchId);
-		$customCheck->execute();
-		$isCustomCake = (bool)$customCheck->get_result()->fetch_row();
-		$customCheck->close();
-
 		if ($quantity === false || $quantity < 1) {
 			$error = 'Batch quantity must be a whole number greater than zero.';
-		} elseif ($isCustomCake) {
-			$update = $conn->prepare('UPDATE `m3-production_batch` SET `prodbatch-Qty` = ? WHERE `prodbatch-Id` = ? AND `prodbatch-Status` = \'Pending\'');
-			$update->bind_param('ii', $quantity, $batchId);
-			$update->execute();
-			$found = $conn->query('SELECT 1 FROM `m3-production_batch` WHERE `prodbatch-Id` = ' . (int)$batchId . ' AND `prodbatch-Status` = \'Pending\'')->num_rows > 0;
-			$update->close();
-			if ($found) {
-				recordHistory($conn, null, null, $batchId, null, 'Edited Batch', 'Production Queue');
-			}
-			redirectQueue($found ? 'updated' : 'unchanged', (string)$batchId);
 		} else {
 			$lookup = $conn->prepare(
 				'SELECT b.`recvar-Id`, r.`rec-Name`, v.`recvar-Type` FROM `m3-production_batch` b
@@ -226,19 +214,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $activeBatches = [];
 $result = $conn->query(
-	'SELECT b.`prodbatch-Id`, b.`prodbatch-Name`, b.`recvar-Id`, b.`prodbatch-Qty`, b.`prodbatch-Status`,
-	        d.`ccd-Id`, d.`ccd-BaseColor`, d.`ccd-AccentColor`, d.`ccd-Toppings`, d.`ccd-Message`,
-	        d.`ccd-CustomerName`, d.`ccd-PickupDate`, d.`ccd-Notes`, d.`ccd-Design`
-	 FROM `m3-production_batch` b
-	 LEFT JOIN `m3.1-custom_cake_design` d ON d.`prodbatch-Id` = b.`prodbatch-Id`
-	 WHERE b.`prodbatch-Status` NOT IN (\'Cancelled\', \'Finished\')
-	 ORDER BY b.`prodbatch-Id` DESC'
+	'SELECT `prodbatch-Id`, `prodbatch-Name`, `recvar-Id`, `prodbatch-Qty`, `prodbatch-Status`
+	 FROM `m3-production_batch` WHERE `prodbatch-Status` = \'Pending\'
+	 ORDER BY `prodbatch-Id` DESC'
 );
 while ($row = $result->fetch_assoc()) {
 	$row['ingredients'] = ingredientRows($conn, (string)$row['recvar-Id'], (int)$row['prodbatch-Qty']);
-	// Custom cakes from the Cake Builder don't need ingredients, so an empty list is fine for them.
-	$row['noIngredientsNeeded'] = $row['ccd-Id'] !== null && count($row['ingredients']) === 0;
-	$row['sufficient'] = count($row['ingredients']) > 0 || $row['noIngredientsNeeded'];
+	$row['sufficient'] = count($row['ingredients']) > 0;
 	foreach ($row['ingredients'] as $ingredient) {
 		if (!$ingredient['sufficient']) {
 			$row['sufficient'] = false;
@@ -256,42 +238,9 @@ foreach ($activeBatches as $batch) {
 		break;
 	}
 }
-
-// A custom cake gets a picture of its design, drawn by cakedraw.js exactly as the Cake Builder showed it.
-$cakeDesign = null;    // the saved design extras (second color, trim, piping, font, layout...)
-$cakePreview = null;   // what cakedraw.js needs to draw it
-if ($selectedBatch !== null && $selectedBatch['ccd-Id'] !== null) {
-	$cakeDesign = cakeDecodeDesign($selectedBatch['ccd-Design']);
-	$variantQuery = $conn->prepare(
-		'SELECT r.`rec-Id`, r.`rec-Name`, v.`recvar-SizeOrPcs`, v.`recvar-Foundation`
-		 FROM `m222-recipe_variant2` v JOIN `m22-recipe_master` r ON r.`rec-Id` = v.`rec-Id`
-		 WHERE v.`recvar-Id` = ? LIMIT 1'
-	);
-	$variantId = (string)$selectedBatch['recvar-Id'];
-	$variantQuery->bind_param('s', $variantId);
-	$variantQuery->execute();
-	$variant = $variantQuery->get_result()->fetch_assoc();
-	$variantQuery->close();
-	if ($variant) {
-		$cakePreview = cakeShapeFor((string)$variant['rec-Id'], (string)$variant['rec-Name']) + [
-			'size' => trim((string)$variant['recvar-SizeOrPcs']),
-			'finish' => trim((string)$variant['recvar-Foundation']) ?: 'Plain',
-			'base' => (string)$selectedBatch['ccd-BaseColor'],
-			'accent' => (string)$selectedBatch['ccd-AccentColor'],
-			'toppings' => array_keys(cakeToppingLabels((string)$selectedBatch['ccd-Toppings'])),
-			'message' => (string)$selectedBatch['ccd-Message'],
-			'design' => $cakeDesign,
-			// The photo printed on top, if the customer added one and the file is still there.
-			'photoUrl' => $cakeDesign['photo'] && cakePhotoFile((string)$cakeDesign['photo'][0]) ? CAKE_PHOTO_URL . $cakeDesign['photo'][0] . '.jpg' : null,
-			'renders' => cakeRenders(),
-		];
-	}
-}
-
 $message = $_GET['message'] ?? '';
 $messages = [
 	'added' => 'Production batch added to the queue.',
-	'custom_added' => 'Your custom cake was added to the production queue.',
 	'updated' => 'Batch quantity updated.',
 	'cancelled' => 'Production batch cancelled.',
 	'unchanged' => 'That batch is no longer pending.',
@@ -303,107 +252,75 @@ $messages = [
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Production Queue</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-	<link rel="stylesheet" href="/cl-test/invtest/nav.css">
-	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+	<title>Production Queue · CakeLab Inventory</title>
+	<?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
 	<style>
-		.cake-preview { border-radius: 1rem; background: radial-gradient(120% 90% at 50% 0%, #fff1f4, #fdf6e9 55%, #eaf7f0); max-width: 340px; }
-		[data-bs-theme="dark"] .cake-preview { background: radial-gradient(120% 90% at 50% 0%, #3a2730, #2f2a22 55%, #1f302a); }
-		.cake-preview svg { display: block; width: 100%; height: auto; }
-		.cake-dot { display: inline-block; width: 0.85rem; height: 0.85rem; border-radius: 50%; vertical-align: -0.1em; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); }
+		.cl-table .cl-num { text-align: right; }
+		.queue-layout { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 20px; align-items: start; }
+		.queue-panel { min-width: 0; }
+		.queue-panel .cl-card-header { min-height: 64px; }
+		.queue-panel .cl-table thead th { white-space: normal; }
+		.queue-panel .cl-table td:first-child { min-width: 170px; }
+		.actions { display: flex; gap: 6px; }
+		.actions form { margin: 0; }
+		.item-link { font-weight: 600; text-decoration: none; }
+		.item-link:hover { text-decoration: underline; }
+		.batch-row { cursor: pointer; }
+		.cl-table .batch-row.selected > * { background: var(--cl-accent-soft); }
+		.cl-table .batch-row.selected > :first-child { box-shadow: inset 3px 0 var(--cl-accent); }
+		.batch-row:focus-visible { outline: 2px solid rgba(var(--cl-accent-rgb), .7); outline-offset: -2px; }
+		.modal { display: none; position: fixed; z-index: 1000; inset: 0; align-items: center; justify-content: center; padding: 20px; background: rgba(var(--cl-shadow-rgb), .48); backdrop-filter: blur(2px); }
+		.modal.open { display: flex; }
+		.modal-panel { width: min(100%, 440px); padding: 24px; background: var(--cl-surface); border: 1px solid var(--cl-border); border-radius: var(--cl-radius-lg); box-shadow: var(--cl-shadow-lg); }
+		.modal-panel h2 { margin: 0 0 14px; font-size: 1.2rem; }
+		.modal-panel form { margin: 0; }
+		.modal-panel .cl-dialog-actions { margin-top: 18px; }
+		@media (max-width: 1280px) { .queue-layout { grid-template-columns: 1fr; } }
 	</style>
 </head>
-<body class="bg-body-tertiary">
-<?php if ($cakePreview !== null) readfile(__DIR__ . '/assets/cake-sprite.svg'); ?>
+<body>
 <?php include 'nav.php'; ?>
-
-<main class="app-main">
-	<div class="container-fluid py-4 px-3 px-lg-4">
-		<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
-			<h1 class="page-title mb-0">Production Queue</h1>
-			<nav class="nav nav-pills gap-2" aria-label="Production pages">
-				<a class="nav-link border" href="prodform.php"><i class="bi bi-clipboard-check me-1"></i>Production Form</a>
-				<a class="nav-link active" href="prodqueue.php" aria-current="page"><i class="bi bi-list-task me-1"></i>Production Queue</a>
-				<a class="nav-link border" href="cakebuilder.php"><i class="bi bi-cake2 me-1"></i>Cake Builder</a>
-			</nav>
+<main class="cl-main">
+	<header class="cl-page-header">
+		<div>
+			<p class="cl-eyebrow">Operations</p>
+			<h1 class="cl-title">Production queue</h1>
+			<p class="cl-subtitle">Pending batches and whether there is enough stock to produce them.</p>
 		</div>
-
-		<?php if ($error !== ''): ?>
-			<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?></div>
-		<?php endif; ?>
-		<?php if (isset($messages[$message])): ?>
-			<div class="alert alert-success" role="status"><i class="bi bi-check-circle me-2"></i><?php echo e($messages[$message]); ?></div>
-		<?php endif; ?>
-
-		<div class="card border-0 shadow-sm mb-4">
-			<div class="table-responsive">
-				<table class="table table-hover align-middle mb-0">
-					<thead class="table-light">
-						<tr><th>Item Name</th><th>Batch Quantity</th><th>Ingredient Status</th><th class="text-end">Actions</th></tr>
-					</thead>
+		<nav class="cl-tabs" aria-label="Production pages">
+			<a href="prodform.php">Production form</a>
+			<a href="prodqueue.php" aria-current="page">Production queue</a>
+		</nav>
+	</header>
+	<?php if ($error !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
+	<?php if (isset($messages[$message])): ?><div class="cl-alert <?php echo $message === 'unchanged' ? 'cl-alert-warning' : 'cl-alert-success'; ?>" role="status"><?php echo e($messages[$message]); ?></div><?php endif; ?>
+	<div class="queue-layout">
+		<section class="cl-card cl-card-flush queue-panel" aria-labelledby="pending-heading">
+			<div class="cl-card-header">
+				<h2 class="cl-card-title" id="pending-heading">Pending batches</h2>
+			</div>
+			<div class="cl-table-wrap">
+				<table class="cl-table">
+					<thead><tr><th>Item name</th><th class="cl-num">Batch quantity</th><th>Ingredient status</th><th>Actions</th></tr></thead>
 					<tbody>
 					<?php if (count($activeBatches) === 0): ?>
-						<tr><td colspan="4" class="text-center text-body-secondary py-4">No production batches are waiting in the queue.</td></tr>
+						<tr><td colspan="4" class="cl-empty"><strong>No pending batches</strong>No production batches are waiting in the queue.</td></tr>
 					<?php else: ?>
 						<?php foreach ($activeBatches as $batch): ?>
-							<tr<?php echo (string)$batch['prodbatch-Id'] === $selectedId ? ' class="table-active"' : ''; ?>>
+							<?php $batchUrl = 'prodqueue.php?selected=' . rawurlencode((string)$batch['prodbatch-Id']); ?>
+							<tr class="batch-row <?php echo (string)$batch['prodbatch-Id'] === $selectedId ? 'selected' : ''; ?>"
+								data-url="<?php echo e($batchUrl); ?>" tabindex="0" aria-label="View ingredients for <?php echo e($batch['prodbatch-Name']); ?>">
+								<td><a class="item-link" href="<?php echo e($batchUrl); ?>"><?php echo e($batch['prodbatch-Name']); ?></a></td>
+								<td class="cl-num"><?php echo e($batch['prodbatch-Qty']); ?></td>
+								<td><span class="cl-tag <?php echo $batch['sufficient'] ? 'cl-tag-success' : 'cl-tag-danger'; ?>"><?php echo $batch['sufficient'] ? 'Sufficient' : 'Insufficient'; ?></span></td>
 								<td>
-									<a class="link-primary fw-semibold" href="prodqueue.php?selected=<?php echo rawurlencode((string)$batch['prodbatch-Id']); ?>"><?php echo e($batch['prodbatch-Name']); ?></a>
-									<?php if ($batch['ccd-Id'] !== null): ?>
-										<div class="d-flex flex-wrap align-items-center gap-2 mt-1 small">
-											<span class="badge rounded-pill bg-danger-subtle text-danger-emphasis"><i class="bi bi-cake2 me-1"></i>Custom</span>
-											<?php $rowAllergens = array_intersect_key(cakeAllergens(), array_flip(cakeDecodeDesign($batch['ccd-Design'])['allergens'])); ?>
-											<?php if ($rowAllergens): ?>
-												<span class="badge rounded-pill text-bg-danger"><i class="bi bi-exclamation-triangle-fill me-1"></i>No <?php echo e(strtolower(implode(', ', $rowAllergens))); ?></span>
-											<?php endif; ?>
-											<span class="d-inline-flex gap-1" aria-hidden="true">
-												<span class="cake-dot" style="background: <?php echo e($batch['ccd-BaseColor']); ?>"></span>
-												<span class="cake-dot" style="background: <?php echo e($batch['ccd-AccentColor']); ?>"></span>
-											</span>
-											<?php if ($batch['ccd-PickupDate'] !== null): ?>
-												<span class="text-body-secondary"><i class="bi bi-calendar-event me-1"></i>Pickup <?php echo e(date('M j, Y', strtotime($batch['ccd-PickupDate']))); ?></span>
-											<?php endif; ?>
-										</div>
-									<?php endif; ?>
-								</td>
-								<td><?php echo e($batch['prodbatch-Qty']); ?></td>
-								<td>
-									<?php if ($batch['noIngredientsNeeded']): ?>
-										<span class="badge rounded-pill bg-secondary-subtle text-secondary-emphasis">Not needed</span>
-									<?php elseif ($batch['sufficient']): ?>
-										<span class="badge rounded-pill bg-success-subtle text-success-emphasis">Sufficient</span>
-									<?php else: ?>
-										<span class="badge rounded-pill bg-danger-subtle text-danger-emphasis">Insufficient</span>
-									<?php endif; ?>
-								</td>
-								<td class="text-end">
-									<div class="d-inline-flex flex-wrap justify-content-end gap-2">
-										<?php if ($batch['prodbatch-Status'] === 'Pending'): ?>
-											<button class="btn btn-outline-secondary btn-sm edit-button" type="button"
-												data-bs-toggle="modal" data-bs-target="#edit-modal"
-												data-id="<?php echo e($batch['prodbatch-Id']); ?>" data-qty="<?php echo e($batch['prodbatch-Qty']); ?>">
-												<i class="bi bi-pencil me-1"></i>Edit
-											</button>
-											<form class="d-inline" method="get" action="prodlog.php">
-												<input type="hidden" name="prodbatch-Id" value="<?php echo e($batch['prodbatch-Id']); ?>">
-												<?php if ($batch['sufficient']): ?>
-													<button class="btn btn-primary btn-sm" type="submit"><i class="bi bi-check2-circle me-1"></i>Confirm</button>
-												<?php else: ?>
-													<span class="d-inline-block" tabindex="0" title="There is not enough available ingredient stock to produce this batch.">
-														<button class="btn btn-primary btn-sm" type="submit" disabled><i class="bi bi-check2-circle me-1"></i>Confirm</button>
-													</span>
-												<?php endif; ?>
-											</form>
-											<button class="btn btn-outline-danger btn-sm cancel-button" type="button"
-												data-bs-toggle="modal" data-bs-target="#cancel-modal"
-												data-id="<?php echo e($batch['prodbatch-Id']); ?>">
-												<i class="bi bi-x-lg me-1"></i>Cancel
-											</button>
-										<?php else: ?>
-											<span class="text-body-secondary"><?php echo e($batch['prodbatch-Status']); ?></span>
-										<?php endif; ?>
+									<div class="actions">
+										<button class="cl-btn cl-btn-secondary cl-btn-sm edit-button" type="button" data-id="<?php echo e($batch['prodbatch-Id']); ?>" data-qty="<?php echo e($batch['prodbatch-Qty']); ?>">Edit</button>
+										<form method="get" action="prodlog.php">
+											<input type="hidden" name="prodbatch-Id" value="<?php echo e($batch['prodbatch-Id']); ?>">
+											<button class="cl-btn cl-btn-primary cl-btn-sm" type="submit" <?php echo $batch['sufficient'] ? '' : 'disabled title="There is not enough available ingredient stock to produce this batch."'; ?>>Confirm</button>
+										</form>
+										<button class="cl-btn cl-btn-danger-outline cl-btn-sm cancel-button" type="button" data-id="<?php echo e($batch['prodbatch-Id']); ?>">Cancel</button>
 									</div>
 								</td>
 							</tr>
@@ -412,239 +329,84 @@ $messages = [
 					</tbody>
 				</table>
 			</div>
-		</div>
+		</section>
 
-		<?php if ($selectedBatch !== null && $selectedBatch['ccd-Id'] !== null): ?>
-			<?php $cakeToppings = cakeToppingLabels((string)$selectedBatch['ccd-Toppings']); ?>
-			<div class="card border-0 shadow-sm mb-4">
-				<div class="card-header bg-body border-bottom py-3">
-					<h2 class="h6 mb-0"><i class="bi bi-cake2 text-danger-emphasis me-2"></i>Cake Design: <?php echo e($selectedBatch['prodbatch-Name']); ?></h2>
-				</div>
-				<div class="card-body">
-					<div class="row g-4 align-items-start">
-					<?php if ($cakePreview !== null): ?>
-						<div class="col-md-5 col-lg-4">
-							<div class="cake-preview">
-								<svg id="cake-preview" viewBox="0 0 400 360" role="img" aria-label="Picture of the cake design"></svg>
-							</div>
-							<a class="btn btn-outline-secondary btn-sm mt-2" href="cake_order.php?id=<?php echo rawurlencode((string)$selectedBatch['prodbatch-Id']); ?>"
-								title="Order file for the Blender Cake Kit, to render this exact design in 3D">
-								<i class="bi bi-box me-1"></i>Blender order file
-							</a>
-						</div>
+		<section class="cl-card cl-card-flush queue-panel" aria-labelledby="ingredients-heading">
+			<div class="cl-card-header">
+				<h2 class="cl-card-title" id="ingredients-heading"><?php echo $selectedBatch !== null ? 'Ingredients needed: ' . e($selectedBatch['prodbatch-Name']) : 'Recipe ingredients'; ?></h2>
+				<?php if ($selectedBatch !== null): ?>
+					<button class="cl-btn cl-btn-secondary cl-btn-sm" id="toggle-ingredients" type="button" aria-controls="ingredients-table" aria-expanded="true">Hide</button>
+				<?php endif; ?>
+			</div>
+			<div class="cl-table-wrap" id="ingredients-table">
+				<table class="cl-table">
+					<thead><tr><th>Ingredient name</th><th class="cl-num">Quantity</th><th class="cl-num">In-stock</th><th>Ingredient status</th></tr></thead>
+					<tbody>
+					<?php if ($selectedBatch === null): ?>
+						<tr><td colspan="4" class="cl-empty"><strong>No batch selected</strong>Choose a pending batch to see its ingredients.</td></tr>
+					<?php elseif (count($selectedBatch['ingredients']) === 0): ?>
+						<tr><td colspan="4" class="cl-empty"><strong>No ingredients</strong>No ingredients are configured for this recipe variant.</td></tr>
+					<?php else: ?>
+						<?php foreach ($selectedBatch['ingredients'] as $ingredient): ?>
+							<?php $statusTone = $ingredient['status'] === 'OK' ? 'cl-tag-success' : ($ingredient['status'] === 'Low' ? 'cl-tag-warning' : 'cl-tag-danger'); ?>
+							<tr>
+								<td class="cl-strong"><?php echo e($ingredient['name']); ?></td>
+								<td class="cl-num"><?php echo e(number_format((float)$ingredient['required'], 2, '.', '')); ?> <?php echo e($ingredient['requiredUnit']); ?></td>
+								<td class="cl-num"><?php echo e($ingredient['stockText']); ?></td>
+								<td><span class="cl-tag <?php echo $statusTone; ?>"><?php echo e($ingredient['status']); ?></span></td>
+							</tr>
+						<?php endforeach; ?>
 					<?php endif; ?>
-					<div class="col">
-					<dl class="row mb-0 small">
-						<dt class="col-sm-3 text-body-secondary">Colors</dt>
-						<dd class="col-sm-9">
-							<span class="cake-dot" style="background: <?php echo e($selectedBatch['ccd-BaseColor']); ?>"></span>
-							<?php echo e(cakeColorName((string)$selectedBatch['ccd-BaseColor'])); ?> (<?php echo e($selectedBatch['ccd-BaseColor']); ?>)
-							<?php if ($cakeDesign['style'] !== 'solid'): ?>
-								<span class="mx-2 text-body-tertiary">|</span>
-								<span class="cake-dot" style="background: <?php echo e($cakeDesign['base2']); ?>"></span>
-								<?php echo e(cakeColorName((string)$cakeDesign['base2'])); ?> (<?php echo e($cakeDesign['base2']); ?>),
-								<?php echo $cakeDesign['style'] === 'ombre' ? 'ombre: fades in from the top' : 'upper tier'; ?>
-							<?php endif; ?>
-							<span class="mx-2 text-body-tertiary">|</span>
-							<span class="cake-dot" style="background: <?php echo e($selectedBatch['ccd-AccentColor']); ?>"></span>
-							<?php echo e(cakeColorName((string)$selectedBatch['ccd-AccentColor'], true)); ?> accents (<?php echo e($selectedBatch['ccd-AccentColor']); ?>)
-						</dd>
-						<?php
-						// Extra colors and details, only the ones the customer changed.
-						$hasDrip = in_array('chocolate_drip', array_keys($cakeToppings), true);
-						$extraColors = [];
-						$sidesText = cakeSidesText($cakeDesign['sides']);
-						foreach (['trim' => 'Piping & trim', 'side' => 'Side design', 'drip' => 'Drip', 'board' => 'Stand', 'ink' => 'Message'] as $key => $label) {
-							if ($cakeDesign[$key] === 'auto' || ($key === 'drip' && !$hasDrip) || ($key === 'ink' && $selectedBatch['ccd-Message'] === '') || ($key === 'side' && $sidesText === '')) continue;
-							$extraColors[$label] = (string)$cakeDesign[$key];
-						}
-						$isButtercream = $cakePreview !== null && stripos($cakePreview['finish'], 'butter') !== false;
-						$pieceCounts = array_count_values(array_column($cakeDesign['items'] ?? [], 0));
-						?>
-						<?php if ($extraColors): ?>
-							<dt class="col-sm-3 text-body-secondary">Other colors</dt>
-							<dd class="col-sm-9">
-								<?php foreach ($extraColors as $label => $hex): ?>
-									<span class="me-3 text-nowrap"><span class="cake-dot" style="background: <?php echo e($hex); ?>"></span>
-									<?php echo e($label); ?>: <?php echo e(cakeColorName($hex)); ?> (<?php echo e($hex); ?>)</span>
-								<?php endforeach; ?>
-							</dd>
-						<?php endif; ?>
-						<?php $cakeAllergens = array_intersect_key(cakeAllergens(), array_flip($cakeDesign['allergens'])); ?>
-						<?php if ($cakeAllergens): ?>
-							<dt class="col-sm-3 text-danger-emphasis">Allergies</dt>
-							<dd class="col-sm-9">
-								<?php foreach ($cakeAllergens as $label): ?>
-									<span class="badge rounded-pill text-bg-danger me-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>No <?php echo e(strtolower($label)); ?></span>
-								<?php endforeach; ?>
-								<span class="text-body-secondary">The customer asked to avoid these.</span>
-							</dd>
-						<?php endif; ?>
-						<?php if ($cakeDesign['finish2'] !== ''): ?>
-							<dt class="col-sm-3 text-body-secondary">Upper tier finish</dt>
-							<dd class="col-sm-9"><?php echo e($cakeDesign['finish2']); ?> <span class="text-body-secondary">(bottom tier: <?php echo e($cakePreview['finish'] ?? 'as queued'); ?>)</span></dd>
-						<?php endif; ?>
-						<?php if ($sidesText !== ''): ?>
-							<dt class="col-sm-3 text-body-secondary">Side design</dt>
-							<dd class="col-sm-9"><?php echo e($sidesText); ?></dd>
-						<?php endif; ?>
-						<?php $isButtercream = $isButtercream || stripos((string)$cakeDesign['finish2'], 'butter') !== false; ?>
-						<?php if ($isButtercream && $cakeDesign['piping'] !== 'rosette'): ?>
-							<dt class="col-sm-3 text-body-secondary">Top border</dt>
-							<dd class="col-sm-9"><?php echo e(cakePipingStyles()[$cakeDesign['piping']] ?? 'Rosettes'); ?></dd>
-						<?php endif; ?>
-						<dt class="col-sm-3 text-body-secondary">Toppings</dt>
-						<dd class="col-sm-9">
-							<?php if (count($cakeToppings) === 0): ?>
-								<span class="text-body-secondary">None</span>
-							<?php else: ?>
-								<?php foreach ($cakeToppings as $key => [$label, $icon]): ?>
-									<span class="badge rounded-pill bg-body-secondary text-body-emphasis border me-1"><i class="bi <?php echo e($icon); ?> me-1"></i><?php echo e($label); ?><?php echo isset($pieceCounts[$key]) ? ' &times;' . (int)$pieceCounts[$key] : ''; ?></span>
-								<?php endforeach; ?>
-								<?php if ($pieceCounts): ?><div class="text-body-secondary mt-1">Placed as shown in the picture.</div><?php endif; ?>
-							<?php endif; ?>
-						</dd>
-						<?php if ($cakeDesign['photo']): ?>
-							<dt class="col-sm-3 text-body-secondary">Photo on top</dt>
-							<dd class="col-sm-9">
-								<?php if (!empty($cakePreview['photoUrl'])): ?>
-									<a class="d-inline-flex align-items-center gap-2" href="<?php echo e($cakePreview['photoUrl']); ?>" target="_blank" rel="noopener">
-										<img src="<?php echo e($cakePreview['photoUrl']); ?>" alt="" width="44" height="44" class="rounded border" style="object-fit: cover">
-										Open the photo to print it (edible paper)
-									</a>
-								<?php else: ?>
-									<span class="text-danger-emphasis">The photo file is missing. Ask the customer for it again.</span>
-								<?php endif; ?>
-							</dd>
-						<?php endif; ?>
-						<dt class="col-sm-3 text-body-secondary">Message</dt>
-						<dd class="col-sm-9"><?php echo $selectedBatch['ccd-Message'] !== '' ? '&ldquo;' . e($selectedBatch['ccd-Message']) . '&rdquo; <span class="text-body-secondary">in ' . e(cakeFonts()[$cakeDesign['font']][0] ?? 'Classic Script') . ' lettering</span>' : '<span class="text-body-secondary">No message</span>'; ?></dd>
-						<dt class="col-sm-3 text-body-secondary">Customer</dt>
-						<dd class="col-sm-9"><?php echo $selectedBatch['ccd-CustomerName'] !== null ? e($selectedBatch['ccd-CustomerName']) : '<span class="text-body-secondary">Not given</span>'; ?></dd>
-						<dt class="col-sm-3 text-body-secondary">Pickup date</dt>
-						<dd class="col-sm-9"><?php echo $selectedBatch['ccd-PickupDate'] !== null ? e(date('l, M j, Y', strtotime($selectedBatch['ccd-PickupDate']))) : '<span class="text-body-secondary">Not set</span>'; ?></dd>
-						<dt class="col-sm-3 text-body-secondary">Notes</dt>
-						<dd class="col-sm-9 mb-0" style="white-space: pre-line"><?php echo $selectedBatch['ccd-Notes'] !== null ? e($selectedBatch['ccd-Notes']) : '<span class="text-body-secondary">None</span>'; ?></dd>
-					</dl>
-					</div>
-					</div>
-				</div>
+					</tbody>
+				</table>
 			</div>
-		<?php endif; ?>
-
-		<?php if ($selectedBatch !== null): ?>
-			<div class="card border-0 shadow-sm">
-				<div class="card-header bg-body border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2 py-3">
-					<h2 class="h6 mb-0">Ingredients Needed: <?php echo e($selectedBatch['prodbatch-Name']); ?></h2>
-					<button class="btn btn-outline-secondary btn-sm" id="toggle-ingredients" type="button" aria-controls="ingredients-table" aria-expanded="true">Hide</button>
-				</div>
-				<div class="table-responsive" id="ingredients-table">
-					<table class="table table-hover align-middle mb-0">
-						<thead class="table-light">
-							<tr><th>Ingredient Name</th><th class="text-end">Quantity</th><th class="text-end">In-Stock</th><th>Ingredient Status</th></tr>
-						</thead>
-						<tbody>
-						<?php if (count($selectedBatch['ingredients']) === 0): ?>
-							<tr><td colspan="4" class="text-center text-body-secondary py-4"><?php echo $selectedBatch['noIngredientsNeeded'] ? 'Custom cakes don&rsquo;t need ingredients set up.' : 'No ingredients are configured for this recipe variant.'; ?></td></tr>
-						<?php else: ?>
-							<?php foreach ($selectedBatch['ingredients'] as $ingredient): ?>
-								<?php $statusClass = $ingredient['status'] === 'OK' ? 'bg-success-subtle text-success-emphasis' : ($ingredient['status'] === 'Low' ? 'bg-warning-subtle text-warning-emphasis' : 'text-bg-danger'); ?>
-								<tr>
-									<td><?php echo e($ingredient['name']); ?></td>
-									<td class="text-end text-nowrap"><?php echo e(number_format((float)$ingredient['required'], 2, '.', '')); ?> <?php echo e($ingredient['requiredUnit']); ?></td>
-									<td class="text-end text-nowrap"><?php echo e($ingredient['stockText']); ?></td>
-									<td><span class="badge rounded-pill <?php echo e($statusClass); ?>"><?php echo e($ingredient['status']); ?></span></td>
-								</tr>
-							<?php endforeach; ?>
-						<?php endif; ?>
-						</tbody>
-					</table>
-				</div>
-			</div>
-		<?php endif; ?>
+		</section>
 	</div>
 </main>
 
-<div class="modal fade" id="edit-modal" tabindex="-1" aria-labelledby="edit-title" aria-hidden="true">
-	<div class="modal-dialog modal-dialog-centered">
-		<div class="modal-content">
-			<form method="post" action="prodqueue.php">
-				<div class="modal-header">
-					<h2 class="modal-title fs-5" id="edit-title">Edit batch quantity</h2>
-					<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-				</div>
-				<div class="modal-body">
-					<input type="hidden" name="action" value="update_batch">
-					<input type="hidden" name="prodbatch-Id" id="edit-batch-id">
-					<label for="edit-quantity" class="form-label">Batch Quantity</label>
-					<input id="edit-quantity" class="form-control" name="prodbatch-Qty" type="number" min="1" step="1" required>
-				</div>
-				<div class="modal-footer">
-					<button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">No</button>
-					<button class="btn btn-primary" type="submit">Save</button>
-				</div>
-			</form>
-		</div>
+<div class="modal" id="edit-modal" role="dialog" aria-modal="true" aria-labelledby="edit-title">
+	<div class="modal-panel">
+		<h2 id="edit-title">Edit batch quantity</h2>
+		<form method="post" action="prodqueue.php">
+			<input type="hidden" name="action" value="update_batch">
+			<input type="hidden" name="prodbatch-Id" id="edit-batch-id">
+			<div class="cl-field">
+				<label for="edit-quantity">Batch quantity</label>
+				<input id="edit-quantity" name="prodbatch-Qty" type="number" min="1" step="1" required>
+			</div>
+			<div class="cl-dialog-actions"><button class="cl-btn cl-btn-secondary close-modal" type="button">No</button><button class="cl-btn cl-btn-primary" type="submit">Save</button></div>
+		</form>
 	</div>
 </div>
-
-<div class="modal fade" id="cancel-modal" tabindex="-1" aria-labelledby="cancel-title" aria-hidden="true">
-	<div class="modal-dialog modal-dialog-centered">
-		<div class="modal-content">
-			<form method="post" action="prodqueue.php">
-				<div class="modal-header">
-					<h2 class="modal-title fs-5" id="cancel-title">Are you sure to cancel this batch?</h2>
-					<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-				</div>
-				<input type="hidden" name="action" value="cancel_batch">
-				<input type="hidden" name="prodbatch-Id" id="cancel-batch-id">
-				<div class="modal-footer">
-					<button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">No</button>
-					<button class="btn btn-danger" type="submit">Yes</button>
-				</div>
-			</form>
-		</div>
+<div class="modal" id="cancel-modal" role="dialog" aria-modal="true" aria-labelledby="cancel-title">
+	<div class="modal-panel">
+		<h2 id="cancel-title">Are you sure to cancel this batch?</h2>
+		<form method="post" action="prodqueue.php">
+			<input type="hidden" name="action" value="cancel_batch">
+			<input type="hidden" name="prodbatch-Id" id="cancel-batch-id">
+			<div class="cl-dialog-actions"><button class="cl-btn cl-btn-secondary close-modal" type="button">No</button><button class="cl-btn cl-btn-danger" type="submit">Yes</button></div>
+		</form>
 	</div>
 </div>
-
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-<?php if ($cakePreview !== null): ?>
-<link rel="stylesheet" href="<?php echo e(CAKE_FONTS_URL); ?>">
-<script type="application/json" id="cake-preview-data"><?php echo json_encode($cakePreview, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE); ?></script>
-<script src="/cl-test/invtest/cakedraw.js?v=<?php echo filemtime(__DIR__ . '/cakedraw.js'); ?>"></script>
 <script>
-	// Draws the selected custom cake the way the Cake Builder showed it to the customer.
-	(() => {
-		const cake = JSON.parse(document.getElementById('cake-preview-data').textContent);
-		const svg = document.getElementById('cake-preview');
-		const design = cake.design;
-		const hex = (value) => (/^#[0-9A-F]{6}$/.test(value || '') ? value : '');
-		const base2 = design.style !== 'solid' ? hex(design.base2) : '';
-		CakeDraw.init(cake.renders);
-		CakeDraw.applyColors(svg, {
-			base: cake.base, accent: cake.accent, base2,
-			trim: hex(design.trim), side: hex(design.side), board: hex(design.board), drip: hex(design.drip), ink: hex(design.ink),
-			inkOn: design.style === 'tiers' ? base2 : design.style === 'ombre' ? CakeDraw.mix(cake.base, base2, 0.5).toUpperCase() : '',
-		});
-		const draw = () => CakeDraw.drawCake(svg, {
-			shape: cake.shape, tiers: cake.tiers, size: cake.size, finish: cake.finish,
-			toppings: cake.toppings, message: cake.message,
-			style: base2 ? design.style : 'solid', piping: design.piping, dripTint: !!hex(design.drip), font: design.font,
-			finish2: design.finish2 || '',
-			sides: design.sides || [],
-			photo: cake.photoUrl && design.photo ? { src: cake.photoUrl, u: design.photo[1], v: design.photo[2], s: design.photo[3] } : null,
-			msg: { dx: design.msg[0], dy: design.msg[1], size: design.msg[2] },
-			// Cakes saved before toppings could be moved have no layout; they get the usual spots.
-			items: design.items ? design.items.map(([k, u, v, s]) => ({ k, u, v, s })) : undefined,
-		});
-		draw();
-		// The message is sized for its font, so draw again once the web fonts have arrived.
-		if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
-	})();
-</script>
-<?php endif; ?>
-<script>
+	const editModal = document.getElementById('edit-modal');
+	const cancelModal = document.getElementById('cancel-modal');
 	const ingredientsToggle = document.getElementById('toggle-ingredients');
+	const rowInteractiveSelector = 'a, button, form, input, select, textarea, label';
+	const isInteractiveTarget = (target) => target instanceof Element && target.closest(rowInteractiveSelector);
+	document.querySelectorAll('.batch-row').forEach((row) => {
+		const openBatch = () => { window.location.assign(row.dataset.url); };
+		row.addEventListener('click', (event) => {
+			if (isInteractiveTarget(event.target)) return;
+			openBatch();
+		});
+		row.addEventListener('keydown', (event) => {
+			if ((event.key === 'Enter' || event.key === ' ') && !isInteractiveTarget(event.target)) {
+				event.preventDefault();
+				openBatch();
+			}
+		});
+	});
 	if (ingredientsToggle) {
 		const ingredientsTable = document.getElementById('ingredients-table');
 		ingredientsToggle.addEventListener('click', () => {
@@ -654,18 +416,26 @@ $messages = [
 			ingredientsToggle.textContent = isExpanded ? 'Show ingredients' : 'Hide';
 		});
 	}
-
-	// Fill each Bootstrap modal with the clicked row's data before it opens.
-	document.getElementById('edit-modal').addEventListener('show.bs.modal', (event) => {
-		const button = event.relatedTarget;
-		if (!button) return;
-		document.getElementById('edit-batch-id').value = button.dataset.id;
-		document.getElementById('edit-quantity').value = button.dataset.qty;
+	document.querySelectorAll('.edit-button').forEach((button) => {
+		button.addEventListener('click', () => {
+			document.getElementById('edit-batch-id').value = button.dataset.id;
+			document.getElementById('edit-quantity').value = button.dataset.qty;
+			editModal.classList.add('open');
+		});
 	});
-	document.getElementById('cancel-modal').addEventListener('show.bs.modal', (event) => {
-		const button = event.relatedTarget;
-		if (!button) return;
-		document.getElementById('cancel-batch-id').value = button.dataset.id;
+	document.querySelectorAll('.cancel-button').forEach((button) => {
+		button.addEventListener('click', () => {
+			document.getElementById('cancel-batch-id').value = button.dataset.id;
+			cancelModal.classList.add('open');
+		});
+	});
+	document.querySelectorAll('.close-modal').forEach((button) => {
+		button.addEventListener('click', () => button.closest('.modal').classList.remove('open'));
+	});
+	document.querySelectorAll('.modal').forEach((modal) => {
+		modal.addEventListener('click', (event) => {
+			if (event.target === modal) modal.classList.remove('open');
+		});
 	});
 </script>
 </body>

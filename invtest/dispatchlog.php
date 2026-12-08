@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/auth.php';
+invtestRequireLogin();
 require_once __DIR__ . '/db.php';
 
 function e($value): string
@@ -6,22 +8,61 @@ function e($value): string
 	return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 }
 
+function bindDispatchParams(mysqli_stmt $statement, string $types, array &$values): void
+{
+	$params = [$types];
+	foreach ($values as $key => &$value) {
+		$params[] = &$value;
+	}
+	unset($value);
+	if (!call_user_func_array([$statement, 'bind_param'], $params)) {
+		throw new mysqli_sql_exception('Dispatch query parameters could not be bound.');
+	}
+}
+
+function dispatchPageUrl(string $status, string $fromDate, string $toDate, int $page): string
+{
+	$params = ['status' => $status];
+	if ($status !== 'pending') {
+		if ($fromDate !== '') $params['from'] = $fromDate;
+		if ($toDate !== '') $params['to'] = $toDate;
+	}
+	if ($page > 1) $params['page'] = $page;
+	return 'dispatchlog.php?' . http_build_query($params);
+}
+
+function isValidDispatchDate(string $value): bool
+{
+	$date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+	$errors = $date !== false ? DateTimeImmutable::getLastErrors() : false;
+	return $date !== false
+		&& $date->format('Y-m-d') === $value
+		&& ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0));
+}
+
 $error = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+	invtestRequireStaff();
 	$finishedGoodInput = $_POST['fgm-Id'] ?? '';
 	$quantityInput = $_POST['dispatch-Qty'] ?? '';
+	$channelInput = $_POST['dispatch-Channel'] ?? '';
 	$finishedGoodId = is_string($finishedGoodInput)
 		? filter_var($finishedGoodInput, FILTER_VALIDATE_INT)
 		: false;
 	$quantity = is_string($quantityInput)
 		? filter_var($quantityInput, FILTER_VALIDATE_INT)
 		: false;
+	$channel = is_string($channelInput) && $channelInput === 'POS-Retail'
+		? $channelInput
+		: false;
 
 	if ($finishedGoodId === false || $finishedGoodId < 1) {
 		$error = 'Select a valid finished-goods record.';
 	} elseif ($quantity === false || $quantity < 1) {
 		$error = 'Dispatch quantity must be a whole number greater than zero.';
+	} elseif ($channel === false) {
+		$error = 'Select a valid dispatch channel.';
 	} else {
 		$transactionStarted = false;
 		try {
@@ -103,13 +144,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			} else {
 				$insert = $conn->prepare(
 					'INSERT INTO `m8-dispatch_log`
-					 (`fgm-Id`, `rec-Id`, `dl-RecipeVariant`, `dl-Timestamp`,
+					 (`fgm-Id`, `rec-Id`, `dl-RecipeVariant`, `dl-Channel`, `dl-Timestamp`,
 					  `dl-QtyToSend`, `dl-Received`, `dl-Status`)
-					 VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?, 0, \'Pending\')'
+					 VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, 0, \'Pending\')'
 				);
 				$recipeId = (string)$record['rec-Id'];
 				$recipeVariant = (string)$record['recvar-Id'];
-				$insert->bind_param('issi', $finishedGoodId, $recipeId, $recipeVariant, $quantity);
+				$insert->bind_param('isssi', $finishedGoodId, $recipeId, $recipeVariant, $channel, $quantity);
 				$insert->execute();
 				$insert->close();
 
@@ -130,141 +171,202 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	}
 }
 
-try {
-	$pendingDispatches = $conn->query(
-		'SELECT dl.`dl-Id`, dl.`fgm-Id`, r.`rec-Name`, v.`recvar-Type`,
-		        dl.`dl-Timestamp`, dl.`dl-QtyToSend`, dl.`dl-Received`, dl.`dl-Status`
-		 FROM `m8-dispatch_log` dl
-		 LEFT JOIN `m22-recipe_master` r ON r.`rec-Id` = dl.`rec-Id`
-		 LEFT JOIN `m222-recipe_variant3` v ON v.`recvar-Id` = dl.`dl-RecipeVariant`
-		 WHERE dl.`dl-Status` = \'Pending\'
-		 ORDER BY dl.`dl-Timestamp` DESC, dl.`dl-Id` DESC'
-	);
-	$completedDispatches = $conn->query(
-		'SELECT dl.`dl-Id`, dl.`fgm-Id`, r.`rec-Name`, v.`recvar-Type`,
-		        dl.`dl-Timestamp`, dl.`dl-QtyToSend`, dl.`dl-Received`, dl.`dl-Status`
-		 FROM `m8-dispatch_log` dl
-		 LEFT JOIN `m22-recipe_master` r ON r.`rec-Id` = dl.`rec-Id`
-		 LEFT JOIN `m222-recipe_variant3` v ON v.`recvar-Id` = dl.`dl-RecipeVariant`
-		 WHERE dl.`dl-Status` IN (\'Received\', \'Cancelled\')
-		 ORDER BY dl.`dl-Timestamp` DESC, dl.`dl-Id` DESC'
-	);
-} catch (mysqli_sql_exception $exception) {
-	http_response_code(500);
-	die('Dispatch records could not be loaded: ' . e($exception->getMessage()));
+$statusOptions = [
+	'pending' => 'Pending',
+	'received' => 'Received',
+	'cancelled' => 'Cancelled',
+];
+$statusInput = $_GET['status'] ?? 'pending';
+$activeStatus = is_string($statusInput) && isset($statusOptions[strtolower(trim($statusInput))])
+	? strtolower(trim($statusInput))
+	: 'pending';
+$activeStatusLabel = $statusOptions[$activeStatus];
+$fromInput = $_GET['from'] ?? '';
+$toInput = $_GET['to'] ?? '';
+$fromDate = is_string($fromInput) ? trim($fromInput) : '';
+$toDate = is_string($toInput) ? trim($toInput) : '';
+$filterError = '';
+
+if ($activeStatus !== 'pending') {
+	if ((!is_string($fromInput) && $fromInput !== '') || (!is_string($toInput) && $toInput !== '')) {
+		$filterError = 'Choose valid start and end dates.';
+	} elseif (($fromDate !== '' && !isValidDispatchDate($fromDate))
+		|| ($toDate !== '' && !isValidDispatchDate($toDate))) {
+		$filterError = 'Choose valid start and end dates.';
+	} elseif ($fromDate !== '' && $toDate !== '' && $fromDate > $toDate) {
+		$filterError = 'The start date must be on or before the end date.';
+	}
 }
+
+$pageInput = $_GET['page'] ?? '1';
+$pageValue = is_string($pageInput) ? filter_var($pageInput, FILTER_VALIDATE_INT) : false;
+$page = $pageValue !== false && $pageValue > 0 ? (int)$pageValue : 1;
+$perPage = 10;
+$totalDispatches = 0;
+$dispatches = [];
+
+if ($filterError === '') {
+	try {
+		$where = ['dl.`dl-Status` = ?'];
+		$filterTypes = 's';
+		$filterValues = [$activeStatusLabel];
+		if ($activeStatus !== 'pending' && $fromDate !== '') {
+			$where[] = 'dl.`dl-Timestamp` >= ?';
+			$filterTypes .= 's';
+			$filterValues[] = $fromDate . ' 00:00:00';
+		}
+		if ($activeStatus !== 'pending' && $toDate !== '') {
+			$where[] = 'dl.`dl-Timestamp` < DATE_ADD(?, INTERVAL 1 DAY)';
+			$filterTypes .= 's';
+			$filterValues[] = $toDate;
+		}
+		$whereSql = implode(' AND ', $where);
+		$fromSql = ' FROM `m8-dispatch_log` dl';
+
+		$countStatement = $conn->prepare('SELECT COUNT(*) AS `total`' . $fromSql . ' WHERE ' . $whereSql);
+		bindDispatchParams($countStatement, $filterTypes, $filterValues);
+		$countStatement->execute();
+		$totalDispatches = (int)$countStatement->get_result()->fetch_assoc()['total'];
+		$countStatement->close();
+
+		$totalPages = max(1, (int)ceil($totalDispatches / $perPage));
+		$page = min($page, $totalPages);
+		$offset = ($page - 1) * $perPage;
+		$rowTypes = $filterTypes . 'ii';
+		$rowValues = array_merge($filterValues, [$perPage, $offset]);
+		$rowStatement = $conn->prepare(
+			'SELECT dl.`dl-Id`, dl.`fgm-Id`, dl.`dl-Channel`, r.`rec-Name`, v.`recvar-Type`,
+			        dl.`dl-Timestamp`, dl.`dl-QtyToSend`, dl.`dl-Received`, dl.`dl-Status`'
+			. $fromSql .
+			' LEFT JOIN `m22-recipe_master` r ON r.`rec-Id` = dl.`rec-Id`
+			  LEFT JOIN `m222-recipe_variant3` v ON v.`recvar-Id` = dl.`dl-RecipeVariant`
+			 WHERE ' . $whereSql . '
+			 ORDER BY dl.`dl-Timestamp` DESC, dl.`dl-Id` DESC
+			 LIMIT ? OFFSET ?'
+		);
+		bindDispatchParams($rowStatement, $rowTypes, $rowValues);
+		$rowStatement->execute();
+		$dispatches = $rowStatement->get_result()->fetch_all(MYSQLI_ASSOC);
+		$rowStatement->close();
+	} catch (mysqli_sql_exception $exception) {
+		http_response_code(500);
+		die('Dispatch records could not be loaded: ' . e($exception->getMessage()));
+	}
+}
+
+$totalPages = max(1, (int)ceil($totalDispatches / $perPage));
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Dispatch Log</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-	<link rel="stylesheet" href="/cl-test/invtest/nav.css?v=20261103">
-	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+	<title>Dispatch Log · CakeLab Inventory</title>
+	<?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
+	<style>
+		.cl-table .cl-num { text-align: right; }
+		.nowrap { white-space: nowrap; }
+		.date-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 0; }
+		.date-filter .cl-field { margin: 0; min-width: 160px; }
+		.table-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+		.pagination { display: flex; align-items: center; gap: 10px; margin: 0; }
+		.pagination .disabled { pointer-events: none; }
+	</style>
 </head>
-<body class="bg-body-tertiary">
+<body>
 <?php include 'nav.php'; ?>
-<?php
-$statusBadges = [
-	'Pending' => 'text-bg-warning',
-	'Received' => 'text-bg-success',
-	'Cancelled' => 'text-bg-secondary',
-];
-$dispatchSections = [
-	[
-		'title' => 'Pending Dispatches',
-		'icon' => 'bi-hourglass-split',
-		'tile' => 'bg-warning-subtle text-warning-emphasis',
-		'rows' => $pendingDispatches,
-		'empty' => 'There are no pending dispatches.',
-	],
-	[
-		'title' => 'Received and Cancelled Dispatches',
-		'icon' => 'bi-check2-all',
-		'tile' => 'bg-success-subtle text-success-emphasis',
-		'rows' => $completedDispatches,
-		'empty' => 'There are no received or cancelled dispatches.',
-	],
-];
-?>
-
-<main class="app-main">
-	<div class="container-fluid py-4 px-3 px-lg-4">
-		<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-			<div>
-				<h1 class="page-title mb-1">Dispatch Log</h1>
-				<p class="text-body-secondary mb-0">Finished goods sent from the bakeshop to the POS, and what the POS confirmed.</p>
-			</div>
-			<a class="btn btn-outline-secondary" href="finishg.php"><i class="bi bi-arrow-left me-1"></i>Return to Finished Goods</a>
+<main class="cl-main">
+	<header class="cl-page-header">
+		<div>
+			<p class="cl-eyebrow">Records</p>
+			<h1 class="cl-title">Dispatch log</h1>
+			<p class="cl-subtitle">Finished goods sent from the kitchen to the shop.</p>
 		</div>
-
-		<?php if ($error !== ''): ?>
-			<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?></div>
-		<?php endif; ?>
-		<?php if (($_GET['message'] ?? '') === 'dispatch_logged'): ?>
-			<div class="alert alert-success" role="status"><i class="bi bi-check-circle me-2"></i>Dispatch recorded as Pending.</div>
-		<?php endif; ?>
-
-		<div class="row row-cols-1 row-cols-sm-2 g-3 mb-4">
-			<?php foreach ($dispatchSections as $section): ?>
-				<div class="col">
-					<div class="card border-0 shadow-sm h-100">
-						<div class="card-body d-flex align-items-center gap-3">
-							<span class="icon-tile <?php echo $section['tile']; ?>"><i class="bi <?php echo $section['icon']; ?>"></i></span>
-							<div>
-								<div class="stat-label"><?php echo e($section['title']); ?></div>
-								<div class="stat-value"><?php echo number_format($section['rows']->num_rows); ?></div>
-							</div>
-						</div>
-					</div>
-				</div>
+		<div class="cl-page-actions">
+			<a class="cl-btn cl-btn-secondary" href="finishg.php">Return to Finished Goods</a>
+		</div>
+	</header>
+	<?php if ($error !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
+	<?php if (($_GET['message'] ?? '') === 'dispatch_logged'): ?><div class="cl-alert cl-alert-success" role="status">Dispatch recorded as Pending.</div><?php endif; ?>
+	<div class="cl-toolbar">
+		<nav class="cl-tabs dispatch-tabs" aria-label="Dispatch status">
+			<?php foreach ($statusOptions as $statusKey => $statusLabel): ?>
+				<a class="<?php echo $activeStatus === $statusKey ? 'active' : ''; ?>"
+					href="<?php echo e(dispatchPageUrl($statusKey, $fromDate, $toDate, 1)); ?>"
+					<?php echo $activeStatus === $statusKey ? 'aria-current="page"' : ''; ?>><?php echo e($statusLabel); ?></a>
 			<?php endforeach; ?>
-		</div>
-
-		<?php foreach ($dispatchSections as $section): ?>
-			<div class="card border-0 shadow-sm mb-4">
-				<div class="card-header bg-body border-0 pt-3 d-flex align-items-center justify-content-between gap-2">
-					<h2 class="h6 fw-semibold mb-0"><i class="bi <?php echo $section['icon']; ?> me-2 text-body-secondary"></i><?php echo e($section['title']); ?></h2>
-					<span class="badge rounded-pill text-bg-light border"><?php echo number_format($section['rows']->num_rows); ?></span>
+		</nav>
+		<?php if ($activeStatus !== 'pending'): ?>
+			<form class="date-filter" method="get" action="dispatchlog.php">
+				<input type="hidden" name="status" value="<?php echo e($activeStatus); ?>">
+				<div class="cl-field date-field">
+					<label for="date-from">From</label>
+					<input id="date-from" type="date" name="from" value="<?php echo e($fromDate); ?>">
 				</div>
-				<div class="table-responsive">
-					<table class="table table-hover align-middle mb-0">
-						<thead class="table-light">
-							<tr>
-								<th>Timestamp</th>
-								<th>Product Name</th>
-								<th>Product Variant</th>
-								<th class="text-end">Quantity to Send</th>
-								<th class="text-end">Quantity Received</th>
-								<th>Status</th>
-							</tr>
-						</thead>
-						<tbody>
-						<?php if ($section['rows']->num_rows === 0): ?>
-							<tr><td colspan="6" class="text-center text-body-secondary py-4"><i class="bi bi-inbox d-block fs-3 mb-1"></i><?php echo e($section['empty']); ?></td></tr>
-						<?php else: ?>
-							<?php while ($dispatch = $section['rows']->fetch_assoc()): ?>
-								<tr>
-									<td class="text-nowrap"><?php echo e($dispatch['dl-Timestamp']); ?></td>
-									<td class="fw-medium"><?php echo e($dispatch['rec-Name'] ?? 'Unknown recipe'); ?></td>
-									<td><?php echo e($dispatch['recvar-Type'] ?? 'Unknown variant'); ?></td>
-									<td class="text-end"><?php echo e($dispatch['dl-QtyToSend']); ?></td>
-									<td class="text-end"><?php echo e($dispatch['dl-Received']); ?></td>
-									<td><span class="badge <?php echo $statusBadges[$dispatch['dl-Status']] ?? 'text-bg-light'; ?>"><?php echo e($dispatch['dl-Status']); ?></span></td>
-								</tr>
-							<?php endwhile; ?>
-						<?php endif; ?>
-						</tbody>
-					</table>
+				<div class="cl-field date-field">
+					<label for="date-to">To</label>
+					<input id="date-to" type="date" name="to" value="<?php echo e($toDate); ?>">
 				</div>
-			</div>
-		<?php endforeach; ?>
+				<button class="cl-btn cl-btn-secondary" type="submit">Apply dates</button>
+				<a class="cl-btn cl-btn-ghost" href="<?php echo e(dispatchPageUrl($activeStatus, '', '', 1)); ?>">Clear dates</a>
+			</form>
+		<?php endif; ?>
 	</div>
+	<?php if ($filterError !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($filterError); ?></div><?php endif; ?>
+	<section class="cl-card cl-card-flush" aria-labelledby="dispatch-heading">
+		<div class="cl-card-header">
+			<h2 class="cl-card-title" id="dispatch-heading"><?php echo e($activeStatusLabel); ?> dispatches</h2>
+		</div>
+		<div class="cl-table-wrap">
+			<table class="cl-table">
+				<thead>
+					<tr>
+						<th>Timestamp</th>
+						<th>Product name</th>
+						<th>Product variant</th>
+						<th>Channel</th>
+						<th class="cl-num">Quantity to send</th>
+						<th class="cl-num">Quantity received</th>
+						<th>Status</th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php if ($filterError !== ''): ?>
+					<tr><td colspan="7" class="cl-empty"><strong>Check the dates</strong>Correct the date range to view dispatches.</td></tr>
+				<?php elseif (count($dispatches) === 0): ?>
+					<tr><td colspan="7" class="cl-empty"><strong>No dispatches</strong><?php echo $activeStatus === 'pending' ? 'There are no pending dispatches.' : 'There are no ' . strtolower(e($activeStatusLabel)) . ' dispatches for this timeframe.'; ?></td></tr>
+				<?php else: ?>
+					<?php foreach ($dispatches as $dispatch): ?>
+						<?php $statusTone = ['pending' => 'cl-tag-warning', 'received' => 'cl-tag-success', 'cancelled' => 'cl-tag-danger'][strtolower((string)$dispatch['dl-Status'])] ?? 'cl-tag-neutral'; ?>
+						<tr>
+							<td class="cl-muted nowrap"><?php echo e($dispatch['dl-Timestamp']); ?></td>
+							<td class="cl-strong"><?php echo e($dispatch['rec-Name'] ?? 'Unknown recipe'); ?></td>
+							<td><?php echo e($dispatch['recvar-Type'] ?? 'Unknown variant'); ?></td>
+							<td class="nowrap"><?php echo e($dispatch['dl-Channel']); ?></td>
+							<td class="cl-num"><?php echo e($dispatch['dl-QtyToSend']); ?></td>
+							<td class="cl-num"><?php echo e($dispatch['dl-Received']); ?></td>
+							<td><span class="cl-tag <?php echo $statusTone; ?>"><?php echo e($dispatch['dl-Status']); ?></span></td>
+						</tr>
+					<?php endforeach; ?>
+				<?php endif; ?>
+				</tbody>
+			</table>
+		</div>
+		<div class="cl-card-footer table-footer">
+			<span>Total <?php echo e(strtolower($activeStatusLabel)); ?> dispatches: <strong><?php echo number_format($totalDispatches); ?></strong></span>
+			<?php if ($totalPages > 1): ?>
+				<nav class="pagination" aria-label="Dispatch pages">
+					<a class="cl-btn cl-btn-secondary cl-btn-sm <?php echo $page <= 1 ? 'disabled' : ''; ?>"
+						href="<?php echo e(dispatchPageUrl($activeStatus, $fromDate, $toDate, max(1, $page - 1))); ?>"
+						<?php echo $page <= 1 ? 'aria-disabled="true"' : ''; ?>>Previous</a>
+					<span class="cl-muted">Page <?php echo e($page); ?> of <?php echo e($totalPages); ?></span>
+					<a class="cl-btn cl-btn-secondary cl-btn-sm <?php echo $page >= $totalPages ? 'disabled' : ''; ?>"
+						href="<?php echo e(dispatchPageUrl($activeStatus, $fromDate, $toDate, min($totalPages, $page + 1))); ?>"
+						<?php echo $page >= $totalPages ? 'aria-disabled="true"' : ''; ?>>Next</a>
+				</nav>
+			<?php endif; ?>
+		</div>
+	</section>
 </main>
-
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 </body>
 </html>

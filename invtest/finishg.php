@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/auth.php';
+invtestRequireLogin();
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/history_log.php';
 
@@ -9,8 +11,10 @@ function e($value): string
 
 $error = '';
 $message = $_GET['message'] ?? '';
+$canManageInventory = invtestCanManageInventory();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update_finished_good') {
+    invtestRequireStaff();
 	$finishedGoodId = filter_var($_POST['fgm-Id'] ?? '', FILTER_VALIDATE_INT);
 	$quantity = filter_var($_POST['fgm-QtyStock'] ?? '', FILTER_VALIDATE_INT);
 	$expiryDate = trim((string)($_POST['fgm-ExpiryDate'] ?? ''));
@@ -52,6 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
 				$transactionStarted = false;
 				$error = 'This finished-goods record cannot be edited.';
 			} elseif ($quantity < (int)$record['pending-qty']) {
+				// Pending dispatches reserve these units until the POS accepts or cancels them.
 				$conn->rollback();
 				$transactionStarted = false;
 				$error = 'Quantity cannot be lower than the ' . (int)$record['pending-qty']
@@ -83,11 +88,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
 }
 
 try {
-	$conn->query(
-		'UPDATE `m4-finishedgoods_master`
-		 SET `fgm-Status` = CASE WHEN `fgm-ExpiryDate` <= CURDATE() THEN \'Expired\' ELSE \'In-Stock\' END
-		 WHERE `fgm-Status` <> \'Dispatched\' AND `fgm-QtyStock` > 0'
-	);
+	if ($canManageInventory) {
+		$conn->query(
+			'UPDATE `m4-finishedgoods_master`
+			 SET `fgm-Status` = CASE WHEN `fgm-ExpiryDate` <= CURDATE() THEN \'Expired\' ELSE \'In-Stock\' END
+			 WHERE `fgm-Status` <> \'Dispatched\' AND `fgm-QtyStock` > 0'
+		);
+	}
 	$finishedGoods = $conn->query(
 		'SELECT fg.`fgm-Id`, b.`prodbatch-Name`, fg.`fgm-QtyStock`, fg.`fgm-ExpiryDate`, fg.`fgm-Status`,
 		        COALESCE(pd.`pending-qty`, 0) AS `pending-qty`,
@@ -115,160 +122,175 @@ try {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Finished Goods</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-	<link rel="stylesheet" href="/cl-test/invtest/nav.css">
-	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+	<title>Finished Goods · CakeLab Inventory</title>
+	<?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
+	<style>
+		.cl-table .cl-num { text-align: right; }
+		.qty-cell { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+		.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+		.dialog-title { margin: 0 0 16px; }
+		.dispatch-options { display: grid; gap: 8px; }
+		.dispatch-options[hidden], .dispatch-details[hidden] { display: none; }
+	</style>
 </head>
-<body class="bg-body-tertiary">
+<body>
 <?php include 'nav.php'; ?>
-
-<main class="app-main">
-	<div class="container-fluid py-4 px-3 px-lg-4">
-		<h1 class="page-title mb-4">Finished Goods</h1>
-
-		<?php if ($error !== ''): ?>
-			<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?></div>
-		<?php endif; ?>
-		<?php if ($message === 'updated'): ?>
-			<div class="alert alert-success" role="status"><i class="bi bi-check-circle me-2"></i>Finished-goods record updated.</div>
-		<?php endif; ?>
-		<?php if ($message === 'dispatch_logged'): ?>
-			<div class="alert alert-success" role="status"><i class="bi bi-check-circle me-2"></i>Dispatch sent to the POS. Those units are reserved until the POS accepts or cancels it.</div>
-		<?php endif; ?>
-
-		<div class="card border-0 shadow-sm">
-			<div class="table-responsive">
-				<table class="table table-hover align-middle mb-0">
-					<thead class="table-light">
-						<tr><th>Product</th><th>Quantity</th><th>Expiration Date</th><th class="text-end">Action</th></tr>
-					</thead>
-					<tbody>
-					<?php if ($finishedGoods->num_rows === 0): ?>
-						<tr><td colspan="4" class="text-center text-body-secondary py-4">No finished goods are currently in stock.</td></tr>
-					<?php else: ?>
-						<?php while ($finishedGood = $finishedGoods->fetch_assoc()): ?>
-							<tr>
-								<td><?php echo e($finishedGood['prodbatch-Name']); ?></td>
-								<td>
-									<?php echo e($finishedGood['available-qty']); ?>
-									<?php if ((int)$finishedGood['pending-qty'] > 0): ?>
-										<span class="badge rounded-pill text-bg-warning ms-1" title="Sent to the POS, awaiting confirmation"><?php echo e($finishedGood['pending-qty']); ?> pending</span>
-									<?php endif; ?>
-								</td>
-								<td class="text-nowrap"><?php echo e($finishedGood['fgm-ExpiryDate']); ?></td>
-								<td class="text-end">
-									<div class="d-inline-flex flex-wrap justify-content-end gap-2">
-										<button class="btn btn-outline-secondary btn-sm edit-button" type="button"
-											data-bs-toggle="modal" data-bs-target="#edit-modal"
-											data-id="<?php echo e($finishedGood['fgm-Id']); ?>"
-											data-product="<?php echo e($finishedGood['prodbatch-Name']); ?>"
-											data-quantity="<?php echo e($finishedGood['fgm-QtyStock']); ?>"
-											data-expiry="<?php echo e($finishedGood['fgm-ExpiryDate']); ?>">
-											<i class="bi bi-pencil me-1"></i>Edit
-										</button>
-										<button class="btn btn-outline-primary btn-sm dispatch-button" type="button"
-											data-bs-toggle="modal" data-bs-target="#dispatch-modal"
-											data-id="<?php echo e($finishedGood['fgm-Id']); ?>"
-											data-product="<?php echo e($finishedGood['prodbatch-Name']); ?>"
-											data-quantity="<?php echo e($finishedGood['available-qty']); ?>">
-											<i class="bi bi-truck me-1"></i>Dispatch
-										</button>
-									</div>
-								</td>
-							</tr>
-						<?php endwhile; ?>
-					<?php endif; ?>
-					</tbody>
-				</table>
-			</div>
+<main class="cl-main">
+	<header class="cl-page-header">
+		<div>
+			<p class="cl-eyebrow">Inventory</p>
+			<h1 class="cl-title">Finished Goods</h1>
+			<p class="cl-subtitle">Finished goods in stock, soonest expiry first. Edit a batch or dispatch it to the POS.</p>
 		</div>
+	</header>
+	<?php if ($error !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
+	<?php if ($message === 'updated'): ?><div class="cl-alert cl-alert-success" role="status">Finished-goods record updated.</div><?php endif; ?>
+	<?php if ($message === 'dispatch_logged'): ?><div class="cl-alert cl-alert-success" role="status">Dispatch recorded as Pending. Finished-goods stock has not been changed.</div><?php endif; ?>
+	<div class="cl-table-wrap">
+		<table class="cl-table">
+			<thead><tr><th>Product</th><th class="cl-num">Quantity</th><th>Expiration date</th><th>Action</th></tr></thead>
+			<tbody>
+			<?php if ($finishedGoods->num_rows === 0): ?>
+				<tr><td colspan="4" class="cl-empty"><strong>No finished goods</strong>No finished goods are currently in stock.</td></tr>
+			<?php else: ?>
+				<?php while ($finishedGood = $finishedGoods->fetch_assoc()): ?>
+					<tr>
+						<td class="cl-strong"><?php echo e($finishedGood['prodbatch-Name']); ?></td>
+						<td class="cl-num">
+							<span class="qty-cell">
+								<?php if ((int)$finishedGood['pending-qty'] > 0): ?>
+									<span class="cl-tag cl-tag-warning" title="Sent to the POS, awaiting confirmation"><?php echo e($finishedGood['pending-qty']); ?> pending</span>
+								<?php endif; ?>
+								<?php echo e($finishedGood['available-qty']); ?>
+							</span>
+						</td>
+						<td><?php echo e($finishedGood['fgm-ExpiryDate']); ?></td>
+						<td>
+							<div class="actions">
+								<button class="cl-btn cl-btn-secondary cl-btn-sm edit-button" type="button"
+									<?php echo $canManageInventory ? '' : 'disabled title="Only owners and admins can edit finished goods."'; ?>
+									data-id="<?php echo e($finishedGood['fgm-Id']); ?>"
+									data-product="<?php echo e($finishedGood['prodbatch-Name']); ?>"
+									data-quantity="<?php echo e($finishedGood['fgm-QtyStock']); ?>"
+									data-expiry="<?php echo e($finishedGood['fgm-ExpiryDate']); ?>">Edit</button>
+								<button class="cl-btn cl-btn-secondary cl-btn-sm dispatch-button" type="button"
+									<?php echo $canManageInventory ? '' : 'disabled title="Only owners and admins can dispatch finished goods."'; ?>
+									data-id="<?php echo e($finishedGood['fgm-Id']); ?>"
+									data-product="<?php echo e($finishedGood['prodbatch-Name']); ?>"
+									data-quantity="<?php echo e($finishedGood['available-qty']); ?>"><?php echo clIcon('truck'); ?> Dispatch</button>
+							</div>
+						</td>
+					</tr>
+				<?php endwhile; ?>
+			<?php endif; ?>
+			</tbody>
+		</table>
 	</div>
 </main>
 
-<div class="modal fade" id="edit-modal" tabindex="-1" aria-labelledby="edit-title" aria-hidden="true">
-	<div class="modal-dialog modal-dialog-centered">
-		<div class="modal-content">
-			<form method="post" action="finishg.php">
-				<div class="modal-header">
-					<h2 class="modal-title fs-5" id="edit-title">Edit finished goods</h2>
-					<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-				</div>
-				<div class="modal-body">
-					<input type="hidden" name="action" value="update_finished_good">
-					<input type="hidden" name="fgm-Id" id="edit-fgm-id">
-					<p id="edit-product" class="text-body-secondary mb-3"></p>
-					<div class="mb-3">
-						<label for="edit-quantity" class="form-label">Quantity</label>
-						<input id="edit-quantity" class="form-control" name="fgm-QtyStock" type="number" min="1" max="32767" step="1" required>
-					</div>
-					<div>
-						<label for="edit-expiry" class="form-label">Expiration Date</label>
-						<input id="edit-expiry" class="form-control" name="fgm-ExpiryDate" type="date" required>
-					</div>
-				</div>
-				<div class="modal-footer">
-					<button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
-					<button class="btn btn-primary" type="submit">Save</button>
-				</div>
-			</form>
+<dialog class="cl-dialog modal" id="edit-modal" aria-labelledby="edit-title">
+	<h2 id="edit-title" class="dialog-title">Edit finished goods</h2>
+	<form method="post" action="finishg.php">
+		<input type="hidden" name="action" value="update_finished_good">
+		<input type="hidden" name="fgm-Id" id="edit-fgm-id">
+		<p id="edit-product" class="cl-muted"></p>
+		<div class="cl-field">
+			<label for="edit-quantity">Quantity</label>
+			<input id="edit-quantity" name="fgm-QtyStock" type="number" min="1" max="32767" step="1" required>
 		</div>
-	</div>
-</div>
-
-<div class="modal fade" id="dispatch-modal" tabindex="-1" aria-labelledby="dispatch-title" aria-hidden="true">
-	<div class="modal-dialog modal-dialog-centered">
-		<div class="modal-content">
-			<form method="post" action="dispatchlog.php">
-				<div class="modal-header">
-					<h2 class="modal-title fs-5" id="dispatch-title">Dispatch finished goods</h2>
-					<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-				</div>
-				<div class="modal-body">
-					<input type="hidden" name="fgm-Id" id="dispatch-fgm-id">
-					<p id="dispatch-product" class="text-body-secondary mb-2"></p>
-					<p class="mb-3">Available quantity: <strong id="dispatch-available"></strong></p>
-					<div>
-						<label for="dispatch-quantity" class="form-label">Quantity to dispatch</label>
-						<input id="dispatch-quantity" class="form-control" name="dispatch-Qty" type="number" min="1" step="1" required>
-					</div>
-				</div>
-				<div class="modal-footer">
-					<button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
-					<button class="btn btn-primary" type="submit"><i class="bi bi-truck me-1"></i>Confirm</button>
-				</div>
-			</form>
+		<div class="cl-field">
+			<label for="edit-expiry">Expiration date</label>
+			<input id="edit-expiry" name="fgm-ExpiryDate" type="date" required>
 		</div>
-	</div>
-</div>
+		<div class="cl-dialog-actions">
+			<button class="cl-btn cl-btn-secondary close-modal" type="button">Cancel</button>
+			<button class="cl-btn cl-btn-primary" type="submit" <?php echo $canManageInventory ? '' : 'disabled'; ?>>Save</button>
+		</div>
+	</form>
+</dialog>
 
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+<dialog class="cl-dialog modal" id="dispatch-modal" aria-labelledby="dispatch-title">
+	<h2 id="dispatch-title" class="dialog-title">Choose dispatch destination</h2>
+	<form method="post" action="dispatchlog.php">
+		<input type="hidden" name="fgm-Id" id="dispatch-fgm-id">
+		<input type="hidden" name="dispatch-Channel" id="dispatch-channel">
+		<div class="dispatch-options" id="dispatch-options">
+			<button class="cl-btn cl-btn-primary" id="choose-retail" type="button">For Retail</button>
+			<button class="cl-btn cl-btn-secondary" type="button" disabled title="Kiosk order dispatch is coming later.">For Kiosk Order</button>
+			<button class="cl-btn cl-btn-ghost close-modal" type="button">Cancel</button>
+		</div>
+		<div class="dispatch-details" id="dispatch-details" hidden>
+			<p id="dispatch-product" class="cl-muted"></p>
+			<p>Available quantity: <strong id="dispatch-available"></strong></p>
+			<div class="cl-field">
+				<label for="dispatch-quantity">Quantity to dispatch</label>
+				<input id="dispatch-quantity" name="dispatch-Qty" type="number" min="1" step="1" required>
+			</div>
+			<div class="cl-dialog-actions">
+				<button class="cl-btn cl-btn-ghost" id="back-to-destinations" type="button">Back</button>
+				<button class="cl-btn cl-btn-secondary close-modal" type="button">Cancel</button>
+				<button class="cl-btn cl-btn-primary" type="submit" <?php echo $canManageInventory ? '' : 'disabled'; ?>>Confirm</button>
+			</div>
+		</div>
+	</form>
+</dialog>
+
 <script>
-	// Fill the edit form with the row's data before the Bootstrap modal opens.
-	document.getElementById('edit-modal').addEventListener('show.bs.modal', (event) => {
-		const button = event.relatedTarget;
-		if (!button || !button.classList.contains('edit-button')) return;
-		document.getElementById('edit-fgm-id').value = button.dataset.id;
-		document.getElementById('edit-product').textContent = button.dataset.product;
-		document.getElementById('edit-quantity').value = button.dataset.quantity;
-		document.getElementById('edit-expiry').value = button.dataset.expiry;
+	const editModal = document.getElementById('edit-modal');
+	document.querySelectorAll('.edit-button').forEach((button) => {
+		button.addEventListener('click', () => {
+			document.getElementById('edit-fgm-id').value = button.dataset.id;
+			document.getElementById('edit-product').textContent = button.dataset.product;
+			document.getElementById('edit-quantity').value = button.dataset.quantity;
+			document.getElementById('edit-expiry').value = button.dataset.expiry;
+			editModal.showModal();
+		});
 	});
-
-	// Fill the dispatch form with the row's data and cap the quantity at what is in stock.
 	const dispatchModal = document.getElementById('dispatch-modal');
-	dispatchModal.addEventListener('show.bs.modal', (event) => {
-		const button = event.relatedTarget;
-		if (!button || !button.classList.contains('dispatch-button')) return;
-		const availableQuantity = button.dataset.quantity;
-		document.getElementById('dispatch-fgm-id').value = button.dataset.id;
-		document.getElementById('dispatch-product').textContent = button.dataset.product;
-		document.getElementById('dispatch-available').textContent = availableQuantity;
-		const quantityInput = document.getElementById('dispatch-quantity');
-		quantityInput.max = availableQuantity;
-		quantityInput.value = '';
+	const dispatchTitle = document.getElementById('dispatch-title');
+	const dispatchOptions = document.getElementById('dispatch-options');
+	const dispatchDetails = document.getElementById('dispatch-details');
+	document.getElementById('choose-retail').addEventListener('click', () => {
+		document.getElementById('dispatch-channel').value = 'POS-Retail';
+		dispatchOptions.hidden = true;
+		dispatchDetails.hidden = false;
+		dispatchTitle.textContent = 'Dispatch to PoS-Retail';
+		document.getElementById('dispatch-quantity').focus();
 	});
-	dispatchModal.addEventListener('shown.bs.modal', () => document.getElementById('dispatch-quantity').focus());
+	document.getElementById('back-to-destinations').addEventListener('click', () => {
+		document.getElementById('dispatch-channel').value = '';
+		dispatchDetails.hidden = true;
+		dispatchOptions.hidden = false;
+		dispatchTitle.textContent = 'Choose dispatch destination';
+	});
+	document.querySelectorAll('.dispatch-button').forEach((button) => {
+		button.addEventListener('click', () => {
+			const availableQuantity = button.dataset.quantity;
+			document.getElementById('dispatch-fgm-id').value = button.dataset.id;
+			document.getElementById('dispatch-product').textContent = button.dataset.product;
+			document.getElementById('dispatch-available').textContent = availableQuantity;
+			const quantityInput = document.getElementById('dispatch-quantity');
+			quantityInput.max = availableQuantity;
+			quantityInput.value = '';
+			document.getElementById('dispatch-channel').value = '';
+			dispatchOptions.hidden = false;
+			dispatchDetails.hidden = true;
+			dispatchTitle.textContent = 'Choose dispatch destination';
+			dispatchModal.showModal();
+			document.getElementById('choose-retail').focus();
+		});
+	});
+	document.querySelectorAll('.close-modal').forEach((button) => {
+		button.addEventListener('click', () => button.closest('.modal').close());
+	});
+	// Clicking the backdrop (outside the dialog box) closes it, as the old overlay did.
+	[editModal, dispatchModal].forEach((dialog) => {
+		dialog.addEventListener('click', (event) => {
+			const box = dialog.getBoundingClientRect();
+			const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+			if (event.target === dialog && outside) dialog.close();
+		});
+	});
 </script>
 </body>
 </html>

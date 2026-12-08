@@ -1,6 +1,12 @@
 <?php
-require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/pos_auth.php';
+posRequireLogin();
 require_once __DIR__ . '/product_stock_helpers.php';
+require_once __DIR__ . '/pos_shift_helpers.php';
+if (!posIsOwner()) {
+	posRequireActiveShift();
+}
+$canTransact = !posIsOwner();
 
 function e($value): string
 {
@@ -44,7 +50,7 @@ try {
 	$invoiceDay = (string)$invoiceDayResult->fetch_assoc()['invoice_day'];
 	$sequenceQuery = $conn->prepare(
 		"SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(`tm-InvoiceNo`, '-', -1) AS UNSIGNED)), 0) AS last_sequence
-		 FROM `m11.1-transaction_master`
+		 FROM `m11.1-transaction_master2`
 		 WHERE `tm-InvoiceNo` LIKE CONCAT('OR-', ?, '-%')"
 	);
 	$sequenceQuery->bind_param('s', $invoiceDay);
@@ -61,403 +67,615 @@ try {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Counter</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-	<link rel="stylesheet" href="/cl-test/invtest/nav.css?v=20261103">
-	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+	<title>Counter · CakeLab POS</title>
+	<?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('pos'); ?>
 	<style>
-		/* Counter-only styles. Everything is scoped to .counter-page or the counter dialogs. */
-		.counter-page .product-grid {
+		/* Counter: product grid on the left, sticky cart on the right. Sized for touch. */
+		.counter-layout {
 			display: grid;
-			grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
-			gap: .875rem;
+			grid-template-columns: minmax(0, 1fr) minmax(340px, 400px);
+			gap: 20px;
+			align-items: start;
 		}
-		.counter-page .product-card {
+		.counter-panel { min-width: 0; }
+		.counter-panel .cl-card-header { margin-bottom: 16px; }
+
+		/* Search + category chips */
+		.product-filters { display: grid; gap: 14px; margin-bottom: 18px; }
+		.product-search { position: relative; }
+		.product-search .cl-icon {
+			position: absolute;
+			top: 50%;
+			left: 14px;
+			width: 19px;
+			height: 19px;
+			transform: translateY(-50%);
+			color: var(--cl-faint);
+			pointer-events: none;
+		}
+		.product-search input { width: 100%; min-height: 48px; padding-left: 42px; font-size: 15.5px; border-radius: var(--cl-radius); }
+		.category-buttons {
 			display: flex;
-			min-width: 0;
-			min-height: 250px;
+			flex-wrap: wrap;
+			gap: 8px;
+		}
+		.category-buttons .category-button {
+			min-height: 40px;
+			padding: 8px 16px;
+			border: 1px solid var(--cl-border-strong);
+			border-radius: 999px;
+			background: var(--cl-surface);
+			color: var(--cl-text-2);
+			font-size: 14px;
+			font-weight: 600;
+			box-shadow: none;
+		}
+		.category-buttons .category-button:hover { border-color: var(--cl-border-hover); background: var(--cl-hover); color: var(--cl-ink); }
+		.category-buttons .category-button[aria-pressed="true"] {
+			border-color: var(--cl-accent);
+			background: var(--cl-accent);
+			color: var(--cl-surface);
+			box-shadow: 0 4px 12px -6px rgba(var(--cl-accent-rgb), .8);
+		}
+
+		/* Product cards */
+		.product-grid {
+			display: grid;
+			grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+			gap: 14px;
+		}
+		.product-grid .product-card {
+			display: flex;
 			flex-direction: column;
+			align-items: stretch;
+			justify-content: flex-start;
+			min-width: 0;
+			min-height: 236px;
 			overflow: hidden;
 			padding: 0;
-			border: 1px solid var(--bs-border-color);
-			border-radius: var(--bs-border-radius-lg);
-			background: var(--bs-body-bg);
+			border: 1px solid var(--cl-border);
+			border-radius: var(--cl-radius-lg);
+			background: var(--cl-surface);
 			color: inherit;
+			font-weight: 400;
 			text-align: left;
-			transition: border-color .15s, box-shadow .15s, transform .15s;
+			white-space: normal;
+			box-shadow: var(--cl-shadow-sm);
+			transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
 		}
-		.counter-page .product-card:hover:not(:disabled),
-		.counter-page .product-card:focus-visible:not(:disabled) {
+		.product-grid .product-card:hover:not(:disabled), .product-grid .product-card:focus-visible:not(:disabled) {
 			transform: translateY(-2px);
-			border-color: var(--bs-primary);
-			box-shadow: var(--bs-box-shadow-sm);
+			border-color: rgba(var(--cl-accent-rgb), .5);
+			background: var(--cl-surface);
+			box-shadow: var(--cl-shadow);
 		}
-		.counter-page .product-card:disabled {
-			background: var(--bs-secondary-bg);
-			color: var(--bs-secondary-color);
-			cursor: not-allowed;
-			filter: grayscale(1);
-		}
-		.counter-page .product-photo,
-		.counter-page .product-photo-empty {
+		.product-grid .product-card:active:not(:disabled) { transform: scale(.98); }
+		.product-grid .product-card:disabled { opacity: 1; background: var(--cl-surface-2); cursor: not-allowed; }
+		.product-card:disabled .product-photo, .product-card:disabled .product-photo-empty { filter: grayscale(1); opacity: .55; }
+		.product-card:disabled .product-name, .product-card:disabled .product-price { color: var(--cl-muted); }
+		.product-photo, .product-photo-empty {
 			display: grid;
 			width: 100%;
-			height: 128px;
-			flex: 0 0 128px;
+			height: 124px;
+			flex: 0 0 124px;
 			place-items: center;
 			object-fit: cover;
-			background: var(--bs-tertiary-bg);
-			color: var(--bs-secondary-color);
+			background: var(--cl-surface-2);
+			border-bottom: 1px solid var(--cl-border);
 		}
-		.counter-page .product-details {
+		.product-photo-empty {
+			flex-basis: 84px;
+			background: linear-gradient(135deg, var(--cl-accent-soft), var(--cl-surface-2));
+			color: var(--cl-accent);
+			font-family: var(--cl-font-display);
+			font-size: 2.6rem;
+			line-height: 1;
+		}
+		.product-details {
 			display: flex;
 			flex: 1;
 			flex-direction: column;
-			padding: .75rem;
+			gap: 2px;
+			width: 100%;
+			padding: 12px 14px 14px;
 		}
-		.counter-page .product-stock { margin-top: auto; padding-top: .75rem; }
-		.counter-page .product-card:disabled .product-stock { font-weight: 700; }
-		.counter-page .category-button[aria-pressed="true"] {
-			--bs-btn-color: #fff;
-			--bs-btn-bg: var(--bs-primary);
-			--bs-btn-border-color: var(--bs-primary);
-			--bs-btn-hover-color: #fff;
-			--bs-btn-hover-bg: var(--bs-primary);
-			--bs-btn-hover-border-color: var(--bs-primary);
+		.product-name { color: var(--cl-ink); font-size: .98rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+		.product-variant { color: var(--cl-muted); font-size: .85rem; }
+		.product-price { margin-top: 4px; color: var(--cl-accent-dark); font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+		.product-stock {
+			align-self: flex-start;
+			margin-top: auto;
+			padding: 2px 9px;
+			border-radius: 999px;
+			background: var(--cl-track);
+			color: var(--cl-text-2);
+			font-size: .76rem;
+			font-weight: 600;
 		}
-		.counter-page .cart-items {
+		.product-details .product-price + .product-stock { margin-top: 10px; }
+		.product-card[data-product-stock="0"] .product-stock { background: var(--cl-danger-soft); color: var(--cl-danger); }
+		.empty-message { grid-column: 1 / -1; }
+
+		/* Cart */
+		.cart-panel { position: sticky; top: calc(var(--cl-topbar-height) + 20px); }
+		.cart-panel .cl-card-header { padding-bottom: 14px; margin-bottom: 0; border-bottom: 1px solid var(--cl-border); }
+		.cart-items {
 			display: grid;
-			gap: .75rem;
-			max-height: min(52vh, 570px);
+			align-content: start;
+			gap: 10px;
+			/* Leaves room for the header and the totals so Checkout stays on screen. */
+			max-height: max(200px, calc(100vh - 560px - var(--cl-topbar-height)));
+			margin: 0 -8px;
+			padding: 14px 8px;
 			overflow: auto;
-			padding-right: 2px;
 		}
-		.counter-page .cart-row {
-			overflow: hidden;
-			border: 1px solid var(--bs-border-color);
-			border-radius: var(--bs-border-radius);
-			background: var(--bs-body-bg);
+		.cart-empty {
+			display: grid;
+			justify-items: center;
+			gap: 8px;
+			margin: 0;
+			padding: 30px 12px;
+			color: var(--cl-muted);
+			text-align: center;
 		}
-		.counter-page .cart-row-actions {
+		.cart-empty .cl-icon { width: 34px; height: 34px; color: var(--cl-faint); }
+		.cart-row {
 			display: flex;
-			justify-content: flex-end;
-			gap: .375rem;
-			padding: .5rem .625rem;
-			border-bottom: 1px solid var(--bs-border-color-translucent);
-			background: var(--bs-tertiary-bg);
+			flex-direction: column;
+			overflow: hidden;
+			border: 1px solid var(--cl-border);
+			border-radius: var(--cl-radius);
+			background: var(--cl-surface);
 		}
-		.counter-page .cart-row-content {
+		.cart-row-content {
 			display: grid;
 			grid-template-columns: minmax(0, 1fr) auto;
-			gap: .5rem .75rem;
-			padding: .75rem;
+			align-items: center;
+			gap: 6px 12px;
+			padding: 10px 12px;
 		}
-		.counter-page .cart-product-name { grid-column: 1; margin: 0; overflow-wrap: anywhere; font-weight: 600; }
-		.counter-page .quantity-control { display: flex; grid-column: 2; grid-row: 1; align-items: center; gap: .3rem; }
-		.counter-page .quantity-control .btn { width: 2rem; padding-left: 0; padding-right: 0; }
-		.counter-page .quantity-input { width: 3.25rem; text-align: center; }
-		.counter-page .cart-price, .counter-page .cart-total { margin: 0; font-size: .9rem; }
-		.counter-page .cart-price { grid-column: 1; color: var(--bs-secondary-color); }
-		.counter-page .cart-total { grid-column: 2; text-align: right; font-weight: 700; }
-		.counter-page .discount-summary { grid-column: 1 / -1; margin: 0; color: var(--bs-success-text-emphasis); font-size: .85rem; }
-		.billing-line { display: flex; justify-content: space-between; gap: .875rem; margin: .5rem 0; }
-		.billing-line span:last-child { white-space: nowrap; font-weight: 600; }
-		.transaction-status.error {
-			--bs-alert-color: var(--bs-danger-text-emphasis);
-			--bs-alert-bg: var(--bs-danger-bg-subtle);
-			--bs-alert-border-color: var(--bs-danger-border-subtle);
-		}
-		.transaction-status a { color: inherit; font-weight: 700; }
-		@media (min-width: 1200px) {
-			.counter-page .cart-panel { position: sticky; top: 1rem; }
-		}
-
-		/* Native <dialog> elements styled to match Bootstrap modals (JS uses showModal/close). */
-		.counter-dialog {
-			width: min(460px, calc(100% - 2rem));
+		.cart-product-name { grid-column: 1; margin: 0; color: var(--cl-ink); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+		.quantity-control { display: flex; grid-column: 2; grid-row: 1; align-items: center; gap: 4px; }
+		.quantity-control button {
+			width: 38px;
+			min-height: 38px;
 			padding: 0;
-			border: 0;
-			border-radius: var(--bs-border-radius-lg);
-			background: var(--bs-body-bg);
-			color: var(--bs-body-color);
-			box-shadow: var(--bs-box-shadow-lg);
+			border-radius: 10px;
+			font-size: 1.15rem;
+			font-weight: 700;
 		}
-		.counter-dialog::backdrop { background: rgba(0, 0, 0, .5); }
-		#checkout-dialog { width: min(640px, calc(100% - 2rem)); }
-		.counter-dialog-header { padding: 1rem 1.5rem; border-bottom: 1px solid var(--bs-border-color); }
-		.counter-dialog-body { padding: 1.25rem 1.5rem; }
-		.counter-dialog-footer {
+		.quantity-input {
+			width: 50px;
+			min-height: 38px;
+			padding: 4px;
+			font-weight: 700;
+			text-align: center;
+			-moz-appearance: textfield;
+		}
+		.quantity-input::-webkit-outer-spin-button, .quantity-input::-webkit-inner-spin-button { margin: 0; -webkit-appearance: none; }
+		.cart-price, .cart-total { margin: 0; font-variant-numeric: tabular-nums; }
+		.cart-price { grid-column: 1; grid-row: 2; color: var(--cl-muted); font-size: .86rem; }
+		.cart-total { grid-column: 2; grid-row: 2; color: var(--cl-ink); font-weight: 700; text-align: right; }
+		.discount-summary { grid-column: 1 / -1; margin: 0; }
+		.discount-summary::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: middle; }
+		.discount-summary { color: var(--cl-success); font-size: .8rem; font-weight: 600; }
+		.cart-row-actions {
 			display: flex;
-			flex-wrap: wrap;
+			order: 2;
 			justify-content: flex-end;
-			gap: .5rem;
-			padding: .875rem 1.5rem;
-			border-top: 1px solid var(--bs-border-color);
+			gap: 6px;
+			padding: 6px 10px;
+			border-top: 1px solid var(--cl-border);
+			background: var(--cl-surface-2);
 		}
-		.checkout-entry { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 1.125rem; align-items: start; }
+		.cart-row-actions button {
+			min-height: 34px;
+			padding: 5px 12px;
+			border-radius: 8px;
+			font-size: 13px;
+		}
+		.cart-row-actions .void-item { border-color: rgba(var(--cl-shadow-rgb), .12); color: var(--cl-danger); }
+		.cart-row-actions .void-item:hover:not(:disabled) { border-color: var(--cl-danger); background: var(--cl-danger-soft); color: var(--cl-danger-dark); }
+
+		/* Billing */
+		.billing { padding-top: 14px; border-top: 1px solid var(--cl-border); }
+		.discount-button { margin-bottom: 12px; }
+		.billing-line {
+			display: flex;
+			justify-content: space-between;
+			gap: 14px;
+			margin: 6px 0;
+			color: var(--cl-text-2);
+		}
+		.billing-line span:last-child { white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+		.billing-divider { margin: 12px 0; border: 0; border-top: 1px dashed var(--cl-border-strong); }
+		.billing-total {
+			align-items: baseline;
+			margin: 0;
+			padding: 12px 14px;
+			border-radius: var(--cl-radius);
+			background: var(--cl-accent-soft);
+			color: var(--cl-ink);
+			font-weight: 700;
+		}
+		.billing-total span:last-child { color: var(--cl-accent-dark); font-size: 1.6rem; font-weight: 800; letter-spacing: -.02em; }
+		.cart-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; margin-top: 14px; }
+		.cart-actions .cl-btn { min-height: 56px; border-radius: var(--cl-radius); }
+		#open-checkout { font-size: 17px; }
+
+		/* Status line above the layout */
+		.transaction-status a { margin-left: 4px; font-weight: 700; color: inherit; }
+		.transaction-status.error { border-color: var(--cl-danger-soft); border-left-color: var(--cl-danger); background: var(--cl-danger-soft); color: var(--cl-danger-dark); }
+
+		/* Checkout dialog */
+		#checkout-dialog { width: min(640px, calc(100% - 32px)); }
+		.checkout-due {
+			display: flex;
+			align-items: baseline;
+			justify-content: space-between;
+			gap: 14px;
+			margin: 0 0 18px;
+			padding: 14px 16px;
+			border-radius: var(--cl-radius);
+			background: var(--cl-accent-soft);
+			color: var(--cl-ink);
+			font-weight: 600;
+		}
+		.checkout-due strong { color: var(--cl-accent-dark); font-size: 1.7rem; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+		.payment-modes {
+			display: grid;
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 4px;
+			margin-bottom: 18px;
+			padding: 4px;
+			border-radius: var(--cl-radius);
+			background: var(--cl-track);
+		}
+		.payment-modes.discount-types { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 0; }
+		.payment-modes .payment-mode {
+			min-height: 46px;
+			border: 0;
+			border-radius: 9px;
+			background: transparent;
+			color: var(--cl-text-2);
+			box-shadow: none;
+		}
+		.payment-modes .payment-mode:hover { background: rgba(var(--cl-shadow-rgb), .04); color: var(--cl-ink); }
+		.payment-modes .payment-mode[aria-pressed="true"] { background: var(--cl-surface); color: var(--cl-ink); box-shadow: 0 1px 3px rgba(var(--cl-shadow-rgb), .16); }
+		.checkout-entry {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) 200px;
+			gap: 20px;
+			align-items: start;
+		}
+		.checkout-entry .cl-field { margin-bottom: 10px; }
 		.tender-input-wrap { position: relative; }
-		.tender-input-wrap .tender-input { padding-right: 2.75rem; }
-		.tender-clear {
+		.tender-input-wrap .tender-input {
+			width: 100%;
+			min-height: 56px;
+			padding-right: 48px;
+			font-size: 1.5rem;
+			font-weight: 700;
+			font-variant-numeric: tabular-nums;
+		}
+		.tender-input-wrap .tender-clear {
 			position: absolute;
 			top: 50%;
-			right: .4rem;
-			width: 2rem;
-			height: 2rem;
+			right: 8px;
+			width: 36px;
+			min-height: 36px;
+			padding: 0;
 			transform: translateY(-50%);
 			border: 0;
 			border-radius: 50%;
 			background: transparent;
-			color: var(--bs-secondary-color);
-			font-size: 1.2rem;
-			line-height: 1;
+			color: var(--cl-muted);
+			font-size: 1.3rem;
+			box-shadow: none;
 		}
-		.tender-clear:hover { background: var(--bs-secondary-bg); }
-		.checkout-keypad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; padding-top: 2rem; }
-		.checkout-keypad .btn { min-height: 46px; font-size: 1.1rem; }
-		.change-value.insufficient { color: var(--bs-danger); }
-		.sc-credentials { display: grid; gap: .625rem; }
+		.tender-input-wrap .tender-clear:hover { background: var(--cl-hover); }
+		.tender-input-wrap .tender-clear:active:not(:disabled) { transform: translateY(-50%); }
+		#change-line { margin: 4px 0 0; padding: 10px 2px 0; border-top: 1px dashed var(--cl-border-strong); font-size: 1.05rem; }
+		.change-value { color: var(--cl-success); font-weight: 700; }
+		.change-value.insufficient { color: var(--cl-danger); }
+		.reference-field { margin-top: 4px; }
+		.checkout-keypad {
+			display: grid;
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 8px;
+			padding-top: 27px;
+		}
+		.checkout-keypad button {
+			min-height: 54px;
+			border-radius: var(--cl-radius);
+			background: var(--cl-surface-2);
+			color: var(--cl-ink);
+			font-size: 1.25rem;
+			font-weight: 700;
+			font-variant-numeric: tabular-nums;
+		}
+		.checkout-keypad button:hover { background: var(--cl-hover); }
+		.checkout-keypad .keypad-backspace { font-size: 1.1rem; }
+		#complete-transaction { min-width: 200px; }
+
+		/* Discount dialogs */
+		.discount-form { display: grid; gap: 0; }
+		.discount-form .cl-alert { margin: 4px 0 0; }
+		.sc-credentials { display: grid; gap: 10px; }
+		.sc-credentials:empty { display: none; }
 		.sc-credential {
 			display: grid;
 			grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
-			gap: .5rem;
-			padding: .625rem;
-			border: 1px solid var(--bs-border-color);
-			border-radius: var(--bs-border-radius);
+			align-items: center;
+			gap: 8px 10px;
+			margin: 0;
+			padding: 12px 14px;
+			border: 1px solid var(--cl-border);
+			border-radius: var(--cl-radius);
+			background: var(--cl-surface-2);
 		}
-		@media (max-width: 575.98px) {
-			.counter-page .product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .625rem; }
-			.counter-page .product-card { min-height: 230px; }
-			.counter-page .product-photo, .counter-page .product-photo-empty { height: 108px; flex-basis: 108px; }
-			.checkout-entry { grid-template-columns: minmax(0, 1fr) 140px; gap: .625rem; }
+		.sc-credential legend { padding: 0 6px; color: var(--cl-text-2); font-size: .85rem; font-weight: 700; }
+		.sc-credential label { color: var(--cl-text-2); font-size: .85rem; font-weight: 600; }
+		.sc-credential input { width: 100%; }
+		.discount-view-details { display: grid; gap: 4px; margin-bottom: 8px; }
+		.discount-view-details p { margin: 0; }
+		#itemized-discount-view-product { color: var(--cl-ink); font-weight: 700; }
+		#itemized-discount-view-credentials ul { margin: 0; padding-left: 20px; }
+		#itemized-discount-view-credentials p { margin: 12px 0 4px; font-weight: 600; }
+
+		@media (max-width: 1180px) {
+			.counter-layout { grid-template-columns: minmax(0, 1fr); }
+			.cart-panel { position: static; }
+			.cart-items { max-height: 460px; }
+		}
+		@media (max-width: 600px) {
+			.counter-layout > .cl-card { padding: 16px; }
+			.product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+			.category-buttons { flex-wrap: nowrap; margin: 0 -16px; padding: 0 16px 4px; overflow-x: auto; }
+			.category-buttons .category-button { flex: 0 0 auto; }
+			.product-grid .product-card { min-height: 220px; }
+			.product-photo, .product-photo-empty { height: 104px; flex-basis: 104px; }
+			.checkout-entry { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+			.checkout-keypad { padding-top: 6px; }
+			.payment-modes .payment-mode { padding: 6px; font-size: 13px; }
+			.sc-credential { grid-template-columns: minmax(0, 1fr); }
 		}
 	</style>
 </head>
-<body class="bg-body-tertiary">
+<body>
 	<?php include __DIR__ . '/pos_nav.php'; ?>
-
-	<main class="app-main">
-		<div class="container-fluid py-4 px-3 px-lg-4 counter-page">
-			<div class="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-4">
-				<div>
-					<h1 class="page-title mb-1">Counter</h1>
-					<p class="text-body-secondary mb-0">Ring up sales at the shop counter.</p>
+	<main class="cl-main">
+		<header class="cl-page-header">
+			<div>
+				<p class="cl-eyebrow">Point of Sale</p>
+				<h1 class="cl-title">Counter</h1>
+				<p class="cl-subtitle">Tap a product to add it to the cart, then check out.</p>
+			</div>
+		</header>
+		<p class="cl-alert cl-alert-success transaction-status" id="transaction-status" role="status" hidden></p>
+		<?php if (!$canTransact): ?>
+			<p class="cl-alert cl-alert-info">Owner access is view-only at the counter. Retail Cashier shifts are required for checkout.</p>
+		<?php endif; ?>
+		<div class="counter-layout">
+			<section class="cl-card counter-panel" aria-labelledby="products-heading">
+				<div class="cl-card-header">
+					<h2 class="cl-card-title" id="products-heading">Products</h2>
 				</div>
-			</div>
-
-			<p class="alert alert-success transaction-status mb-4" id="transaction-status" role="status" hidden></p>
-
-			<div class="row g-4 align-items-start">
-				<section class="col-12 col-xl-7" aria-labelledby="products-heading">
-					<div class="card border-0 shadow-sm">
-						<div class="card-body">
-							<h2 class="h5 mb-3" id="products-heading"><i class="bi bi-grid me-2 text-primary"></i>Products</h2>
-							<div class="mb-3">
-								<div class="input-group mb-3">
-									<span class="input-group-text bg-body"><i class="bi bi-search"></i></span>
-									<input id="product-search" class="form-control" type="search" placeholder="Search products..." aria-label="Search products">
-								</div>
-								<div class="d-flex flex-wrap gap-2" id="category-buttons" role="group" aria-label="Filter products by category">
-									<button class="btn btn-sm btn-outline-primary rounded-pill category-button" type="button" data-category-id="all" aria-pressed="true">All Category</button>
-									<?php foreach ($categories as $category): ?>
-										<button class="btn btn-sm btn-outline-primary rounded-pill category-button" type="button" data-category-id="<?= e($category['ptc-Id']) ?>" aria-pressed="false"><?= e($category['ptc-Category']) ?></button>
-									<?php endforeach; ?>
-								</div>
-							</div>
-							<div class="product-grid" id="product-grid">
-								<?php foreach ($products as $product):
-									$stockQuantity = (int)$product['stock-quantity'];
-									$productName = (string)$product['pti-Name'];
-									$productVariant = (string)($product['pti-Variant'] ?? '');
-									$productLabel = $productVariant !== '' ? $productName . ' - ' . $productVariant : $productName;
-									$photo = trim((string)($product['pti-Photo'] ?? ''));
-								?>
-									<button class="product-card"
-										type="button"
-										data-product-id="<?= e($product['pti-Id']) ?>"
-										data-product-name="<?= e($productLabel) ?>"
-										data-product-price="<?= e($product['pti-Price']) ?>"
-										data-product-stock="<?= e($stockQuantity) ?>"
-										data-category-id="<?= e($product['ptc-Id'] ?? '') ?>"
-										data-search-text="<?= e($productLabel . ' ' . ($product['ptc-Category'] ?? '')) ?>"
-										<?= $stockQuantity < 1 ? 'disabled' : '' ?>>
-										<?php if ($photo !== ''): ?>
-											<img class="product-photo" src="<?= e($photo) ?>" alt="">
-										<?php else: ?>
-											<div class="product-photo-empty" aria-hidden="true"><i class="bi bi-image fs-2"></i></div>
-										<?php endif; ?>
-										<span class="product-details">
-											<strong class="product-name"><?= e($productName) ?></strong>
-											<?php if ($productVariant !== ''): ?>
-												<span class="product-variant small text-body-secondary"><?= e($productVariant) ?></span>
-											<?php endif; ?>
-											<span class="product-price fw-bold mt-1">₱<?= e(number_format((float)$product['pti-Price'], 2)) ?></span>
-											<span class="product-stock small text-body-secondary text-center"><?= $stockQuantity > 0 ? e($stockQuantity) . ' Stock Left' : 'No Stock' ?></span>
-										</span>
-									</button>
-								<?php endforeach; ?>
-								<p class="text-center text-body-secondary py-4 mb-0" style="grid-column: 1 / -1;" id="no-products" <?= $products ? 'hidden' : '' ?>>
-									<?= $products ? 'No matching products found.' : 'No products are available.' ?>
-								</p>
-							</div>
-						</div>
+				<div class="product-filters">
+					<div class="product-search">
+						<?= clIcon('search') ?>
+						<input id="product-search" type="search" placeholder="Search products..." aria-label="Search products">
 					</div>
-				</section>
-
-				<section class="col-12 col-xl-5 cart-panel" aria-labelledby="cart-heading">
-					<div class="card border-0 shadow-sm">
-						<div class="card-body">
-							<h2 class="h5 mb-3" id="cart-heading"><i class="bi bi-cart3 me-2 text-primary"></i>Cart</h2>
-							<div class="cart-items" id="cart-items" aria-live="polite">
-								<p class="text-center text-body-secondary py-4 mb-0" id="cart-empty">Your cart is empty.</p>
-							</div>
-							<div class="mt-3 pt-3 border-top border-2">
-								<button class="btn btn-outline-secondary w-100 mb-3" id="open-shared-discount" type="button" disabled>Apply SC Discount (Shared)</button>
-								<p class="billing-line"><span>Sub-Total:</span><span id="subtotal">₱0.00</span></p>
-								<p class="billing-line"><span>SC Discount &amp; VAT Exemption:</span><span id="discount-total">- ₱0.00</span></p>
-								<hr class="border-secondary" style="border-top-style: dashed;">
-								<p class="billing-line fs-5 fw-bold"><span>Total Amount Due:</span><span id="amount-due">₱0.00</span></p>
-								<div class="row g-2 mt-2">
-									<div class="col-6">
-										<button class="btn btn-outline-danger w-100" id="void-cart" type="button" disabled><i class="bi bi-x-circle me-1"></i>Void Cart</button>
-									</div>
-									<div class="col-6">
-										<button class="btn btn-primary w-100" id="open-checkout" type="button" disabled><i class="bi bi-cash-coin me-1"></i>Checkout</button>
-									</div>
-								</div>
-							</div>
-						</div>
+					<div class="category-buttons" id="category-buttons" role="group" aria-label="Filter products by category">
+						<button class="category-button" type="button" data-category-id="all" aria-pressed="true">All Category</button>
+						<?php foreach ($categories as $category): ?>
+							<button class="category-button" type="button" data-category-id="<?= e($category['ptc-Id']) ?>" aria-pressed="false"><?= e($category['ptc-Category']) ?></button>
+						<?php endforeach; ?>
 					</div>
-				</section>
-			</div>
+				</div>
+				<div class="product-grid" id="product-grid">
+					<?php foreach ($products as $product):
+						$stockQuantity = (int)$product['stock-quantity'];
+						$productName = (string)$product['pti-Name'];
+						$productVariant = (string)($product['pti-Variant'] ?? '');
+						$productLabel = $productVariant !== '' ? $productName . ' - ' . $productVariant : $productName;
+						$photo = trim((string)($product['pti-Photo'] ?? ''));
+					?>
+						<button class="product-card"
+							type="button"
+							data-product-id="<?= e($product['pti-Id']) ?>"
+							data-product-name="<?= e($productLabel) ?>"
+							data-product-price="<?= e($product['pti-Price']) ?>"
+							data-product-stock="<?= e($stockQuantity) ?>"
+							data-category-id="<?= e($product['ptc-Id'] ?? '') ?>"
+							data-search-text="<?= e($productLabel . ' ' . ($product['ptc-Category'] ?? '')) ?>"
+							<?= $stockQuantity < 1 || !$canTransact ? 'disabled' : '' ?>>
+							<?php if ($photo !== ''): ?>
+								<img class="product-photo" src="<?= e($photo) ?>" alt="">
+							<?php else: ?>
+								<span class="product-photo-empty" aria-hidden="true"><?= e(strtoupper(mb_substr($productName, 0, 1, 'UTF-8'))) ?></span>
+							<?php endif; ?>
+							<span class="product-details">
+								<strong class="product-name"><?= e($productName) ?></strong>
+								<?php if ($productVariant !== ''): ?>
+									<span class="product-variant"><?= e($productVariant) ?></span>
+								<?php endif; ?>
+								<span class="product-price">₱<?= e(number_format((float)$product['pti-Price'], 2)) ?></span>
+								<span class="product-stock"><?= $stockQuantity > 0 ? e($stockQuantity) . ' Stock Left' : 'No Stock' ?></span>
+							</span>
+						</button>
+					<?php endforeach; ?>
+					<p class="cl-empty empty-message" id="no-products" <?= $products ? 'hidden' : '' ?>><?= $products ? 'No matching products found.' : 'No products are available.' ?></p>
+				</div>
+			</section>
+
+			<section class="cl-card counter-panel cart-panel" aria-labelledby="cart-heading">
+				<div class="cl-card-header">
+					<h2 class="cl-card-title" id="cart-heading">Cart</h2>
+				</div>
+				<div class="cart-items" id="cart-items" aria-live="polite">
+					<p class="cart-empty" id="cart-empty"><?= clIcon('store') ?><span>Your cart is empty.</span></p>
+				</div>
+				<div class="billing">
+					<button class="cl-btn cl-btn-secondary cl-btn-block discount-button" id="open-shared-discount" type="button" disabled>Apply Shared Bill Discount</button>
+					<p class="billing-line"><span>Sub-Total:</span><span id="subtotal">₱0.00</span></p>
+					<p class="billing-line"><span>SC/PWD Discount:</span><span id="discount-total">- ₱0.00</span></p>
+					<hr class="billing-divider">
+					<p class="billing-line billing-total"><span>Total Amount Due:</span><span id="amount-due">₱0.00</span></p>
+					<div class="cart-actions">
+						<button class="cl-btn cl-btn-danger-outline" id="void-cart" type="button" disabled>Void Cart</button>
+						<button class="cl-btn cl-btn-primary cl-btn-lg" id="open-checkout" type="button" disabled>Checkout<?= clIcon('arrow-right') ?></button>
+					</div>
+				</div>
+			</section>
 		</div>
 	</main>
 
-	<dialog class="counter-dialog" id="void-dialog" aria-labelledby="void-dialog-heading">
-		<div class="counter-dialog-header">
-			<h2 class="h5 mb-0" id="void-dialog-heading"><i class="bi bi-x-octagon text-danger me-2"></i>Void Cart?</h2>
-		</div>
-		<div class="counter-dialog-body">
-			<p class="mb-0">Record the cart items as pre-checkout voids and remove them from this cart?</p>
-			<p class="alert alert-danger py-2 mt-3 mb-0" id="void-dialog-error" role="alert" hidden></p>
-		</div>
-		<div class="counter-dialog-footer">
-			<button class="btn btn-outline-secondary" type="button" data-close-dialog="void-dialog">Cancel</button>
-			<button class="btn btn-danger" id="confirm-void-cart" type="button">Void Cart</button>
+	<dialog class="cl-dialog" id="void-dialog" aria-labelledby="void-dialog-heading">
+		<h2 id="void-dialog-heading">Void Cart?</h2>
+		<p>Record the cart items as pre-checkout voids and remove them from this cart?</p>
+		<p class="cl-alert cl-alert-danger discount-error" id="void-dialog-error" role="alert" hidden></p>
+		<div class="cl-dialog-actions">
+			<button class="cl-btn cl-btn-secondary" type="button" data-close-dialog="void-dialog">Cancel</button>
+			<button class="cl-btn cl-btn-danger" id="confirm-void-cart" type="button">Void Cart</button>
 		</div>
 	</dialog>
+	<?php if (!posIsOwner()): ?>
+		<dialog class="cl-dialog" id="manager-approval-dialog" aria-labelledby="manager-approval-heading">
+			<form id="manager-approval-form">
+				<h2 id="manager-approval-heading">Manager Approval</h2>
+				<p class="cl-muted">Enter an active Retail Manager account to approve this pre-checkout void.</p>
+				<div class="cl-field">
+					<label for="void-manager-username">Retail Manager Username</label>
+					<input id="void-manager-username" name="manager_username" autocomplete="username" required>
+				</div>
+				<div class="cl-field">
+					<label for="void-manager-password">Retail Manager Password</label>
+					<input id="void-manager-password" name="manager_password" type="password" autocomplete="current-password" required>
+				</div>
+				<div class="cl-dialog-actions">
+					<button class="cl-btn cl-btn-secondary" id="cancel-manager-approval" type="button">Cancel</button>
+					<button class="cl-btn cl-btn-primary" type="submit">Approve</button>
+				</div>
+			</form>
+		</dialog>
+	<?php endif; ?>
 
-	<dialog class="counter-dialog" id="checkout-dialog" aria-labelledby="checkout-heading">
-		<div class="counter-dialog-header">
-			<h2 class="h5 mb-0" id="checkout-heading"><i class="bi bi-cash-coin text-primary me-2"></i>Checkout</h2>
+	<dialog class="cl-dialog" id="checkout-dialog" aria-labelledby="checkout-heading">
+		<h2 id="checkout-heading">Checkout</h2>
+		<p class="checkout-due"><span>Amount Due:</span><strong id="checkout-due">₱0.00</strong></p>
+		<div class="payment-modes" role="group" aria-label="Payment mode">
+			<button class="payment-mode" type="button" data-payment-mode="Cash" aria-pressed="true">Cash</button>
+			<button class="payment-mode secondary" type="button" data-payment-mode="E-Wallet" aria-pressed="false">E-Wallet</button>
+			<button class="payment-mode secondary" type="button" data-payment-mode="Bank" aria-pressed="false">Bank Payment</button>
 		</div>
-		<div class="counter-dialog-body">
-			<p class="billing-line fs-5 mt-0"><span>Amount Due:</span><strong id="checkout-due">₱0.00</strong></p>
-			<div class="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Payment mode">
-				<button class="btn btn-primary payment-mode" type="button" data-payment-mode="Cash" aria-pressed="true"><i class="bi bi-cash me-1"></i>Cash</button>
-				<button class="btn btn-outline-primary payment-mode" type="button" data-payment-mode="E-Wallet" aria-pressed="false"><i class="bi bi-phone me-1"></i>E-Wallet</button>
-				<button class="btn btn-outline-primary payment-mode" type="button" data-payment-mode="Bank" aria-pressed="false"><i class="bi bi-bank me-1"></i>Bank Payment</button>
-			</div>
-			<div class="checkout-entry">
-				<div>
-					<label class="form-label fw-semibold" for="amount-tendered">Amount Tendered</label>
+		<div class="checkout-entry">
+			<div>
+				<div class="cl-field">
+					<label for="amount-tendered">Amount Tendered</label>
 					<div class="tender-input-wrap">
-						<input class="form-control form-control-lg tender-input" id="amount-tendered" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00">
-						<button class="tender-clear" id="clear-tendered" type="button" aria-label="Clear amount tendered">&times;</button>
-					</div>
-					<p class="billing-line mt-3" id="change-line"><span>Change:</span><span class="change-value" id="change-value">₱0.00</span></p>
-					<div class="mt-3" id="reference-field" hidden>
-						<label class="form-label fw-semibold" for="payment-reference">Reference No.:</label>
-						<input class="form-control" id="payment-reference" type="text" maxlength="50" autocomplete="off">
+						<input class="tender-input" id="amount-tendered" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00">
+						<button class="tender-clear" id="clear-tendered" type="button" aria-label="Clear amount tendered">×</button>
 					</div>
 				</div>
-				<div class="checkout-keypad" id="checkout-keypad" aria-label="Amount keypad">
-					<?php for ($digit = 1; $digit <= 9; $digit++): ?>
-						<button class="btn btn-light border" type="button" data-tender-key="<?= $digit ?>" aria-label="<?= $digit ?>"><?= $digit ?></button>
-					<?php endfor; ?>
-					<button class="btn btn-light border" type="button" data-tender-key="." aria-label="Decimal point">.</button>
-					<button class="btn btn-light border" type="button" data-tender-key="0" aria-label="0">0</button>
-					<button class="btn btn-light border" type="button" data-tender-backspace aria-label="Backspace"><i class="bi bi-backspace"></i></button>
+				<p class="billing-line" id="change-line"><span>Change:</span><span class="change-value" id="change-value">₱0.00</span></p>
+				<div class="cl-field reference-field" id="reference-field" hidden>
+					<label for="payment-reference">Reference No.:</label>
+					<input id="payment-reference" type="text" maxlength="50" autocomplete="off">
 				</div>
 			</div>
+			<div class="checkout-keypad" id="checkout-keypad" aria-label="Amount keypad">
+				<?php for ($digit = 1; $digit <= 9; $digit++): ?>
+					<button type="button" data-tender-key="<?= $digit ?>" aria-label="<?= $digit ?>"><?= $digit ?></button>
+				<?php endfor; ?>
+				<button type="button" data-tender-key="." aria-label="Decimal point">.</button>
+				<button type="button" data-tender-key="0" aria-label="0">0</button>
+				<button class="keypad-backspace" type="button" data-tender-backspace aria-label="Backspace">⌫</button>
+			</div>
 		</div>
-		<div class="counter-dialog-footer">
-			<button class="btn btn-outline-secondary" type="button" data-close-dialog="checkout-dialog">Close</button>
-			<button class="btn btn-success" id="complete-transaction" type="button" disabled><i class="bi bi-check2-circle me-1"></i>Complete Transaction</button>
+		<div class="cl-dialog-actions">
+			<button class="cl-btn cl-btn-secondary cl-btn-lg" type="button" data-close-dialog="checkout-dialog">Close</button>
+			<button class="cl-btn cl-btn-primary cl-btn-lg" id="complete-transaction" type="button" disabled>Complete Transaction</button>
 		</div>
 	</dialog>
 
-	<dialog class="counter-dialog" id="itemized-discount-dialog" aria-labelledby="itemized-discount-heading">
-		<form id="itemized-discount-form">
-			<div class="counter-dialog-header">
-				<h2 class="h5 mb-0" id="itemized-discount-heading"><i class="bi bi-person-badge text-primary me-2"></i>Tag Senior Citizen Discount</h2>
+	<dialog class="cl-dialog" id="itemized-discount-dialog" aria-labelledby="itemized-discount-heading">
+		<form class="discount-form" id="itemized-discount-form">
+			<h2 id="itemized-discount-heading">Tag Discount</h2>
+			<p class="cl-strong" id="itemized-product-label"></p>
+			<div class="cl-field discount-field">
+				<label for="itemized-quantity">Quantity to discount</label>
+				<input id="itemized-quantity" type="number" min="1" step="1" required>
 			</div>
-			<div class="counter-dialog-body d-grid gap-3">
-				<p class="fw-semibold mb-0" id="itemized-product-label"></p>
-				<div>
-					<label class="form-label" for="itemized-quantity">Quantity to discount</label>
-					<input class="form-control" id="itemized-quantity" type="number" min="1" step="1" required>
-				</div>
-				<div>
-					<label class="form-label" for="itemized-sc-count">Senior Citizens assigned</label>
-					<input class="form-control" id="itemized-sc-count" type="number" min="1" step="1" required>
-				</div>
-				<div class="sc-credentials" id="itemized-credentials"></div>
-				<p class="alert alert-danger py-2 mb-0" id="itemized-discount-error" role="alert" hidden></p>
+			<div class="cl-field discount-field">
+				<label for="itemized-sc-count">Qualified customers assigned</label>
+				<input id="itemized-sc-count" type="number" min="1" step="1" required>
 			</div>
-			<div class="counter-dialog-footer">
-				<button class="btn btn-outline-secondary" type="button" data-close-dialog="itemized-discount-dialog">Cancel</button>
-				<button class="btn btn-outline-danger" id="remove-itemized-tag" type="button" hidden>Remove Tag</button>
-				<button class="btn btn-primary" type="submit">Apply Tag</button>
+			<div class="cl-field discount-field">
+				<span class="cl-label" id="itemized-type-label">Discount type</span>
+				<div class="payment-modes discount-types" role="group" aria-labelledby="itemized-type-label">
+					<button class="payment-mode discount-type secondary" type="button" data-discount-type="PWD" aria-pressed="false">PWD</button>
+					<button class="payment-mode discount-type" type="button" data-discount-type="SC" aria-pressed="true">SC</button>
+				</div>
+			</div>
+			<div class="sc-credentials" id="itemized-credentials"></div>
+			<p class="cl-alert cl-alert-danger discount-error" id="itemized-discount-error" role="alert" hidden></p>
+			<div class="cl-dialog-actions">
+				<button class="cl-btn cl-btn-secondary" type="button" data-close-dialog="itemized-discount-dialog">Cancel</button>
+				<button class="cl-btn cl-btn-danger-outline" id="remove-itemized-tag" type="button" hidden>Remove Tag</button>
+				<button class="cl-btn cl-btn-primary" type="submit">Apply Tag</button>
 			</div>
 		</form>
 	</dialog>
 
-	<dialog class="counter-dialog" id="itemized-discount-view-dialog" aria-labelledby="itemized-discount-view-heading">
-		<div class="counter-dialog-header">
-			<h2 class="h5 mb-0" id="itemized-discount-view-heading"><i class="bi bi-person-badge text-primary me-2"></i>Applied SC Discount</h2>
-		</div>
-		<div class="counter-dialog-body">
-			<p class="fw-semibold" id="itemized-discount-view-product"></p>
-			<p class="mb-1" id="itemized-discount-view-quantity"></p>
+	<dialog class="cl-dialog" id="itemized-discount-view-dialog" aria-labelledby="itemized-discount-view-heading">
+		<h2 id="itemized-discount-view-heading">Applied Discount</h2>
+		<div class="discount-view-details">
+			<p id="itemized-discount-view-product"></p>
+			<p id="itemized-discount-view-quantity"></p>
 			<p id="itemized-discount-view-amount"></p>
-			<div id="itemized-discount-view-credentials"></div>
 		</div>
-		<div class="counter-dialog-footer">
-			<button class="btn btn-outline-secondary" type="button" data-close-dialog="itemized-discount-view-dialog">Close</button>
+		<div id="itemized-discount-view-credentials"></div>
+		<div class="cl-dialog-actions">
+			<button class="cl-btn cl-btn-secondary" type="button" data-close-dialog="itemized-discount-view-dialog">Close</button>
 		</div>
 	</dialog>
 
-	<dialog class="counter-dialog" id="shared-discount-dialog" aria-labelledby="shared-discount-heading">
-		<form id="shared-discount-form">
-			<div class="counter-dialog-header">
-				<h2 class="h5 mb-0" id="shared-discount-heading"><i class="bi bi-people text-primary me-2"></i>Shared Bill SC Discount</h2>
+	<dialog class="cl-dialog" id="shared-discount-dialog" aria-labelledby="shared-discount-heading">
+		<form class="discount-form" id="shared-discount-form">
+			<h2 id="shared-discount-heading">Shared Bill Discount</h2>
+			<div class="cl-field discount-field">
+				<label for="shared-total-pax">Total Pax</label>
+				<input id="shared-total-pax" type="number" min="1" step="1" required>
 			</div>
-			<div class="counter-dialog-body d-grid gap-3">
-				<div>
-					<label class="form-label" for="shared-total-pax">Total Pax</label>
-					<input class="form-control" id="shared-total-pax" type="number" min="1" step="1" required>
-				</div>
-				<div>
-					<label class="form-label" for="shared-sc-count">Senior Citizen Count</label>
-					<input class="form-control" id="shared-sc-count" type="number" min="1" step="1" required>
-				</div>
-				<div class="sc-credentials" id="shared-credentials"></div>
-				<p class="alert alert-danger py-2 mb-0" id="shared-discount-error" role="alert" hidden></p>
+			<div class="cl-field discount-field">
+				<label for="shared-sc-count">Qualified customer count</label>
+				<input id="shared-sc-count" type="number" min="1" step="1" required>
 			</div>
-			<div class="counter-dialog-footer">
-				<button class="btn btn-outline-secondary" type="button" data-close-dialog="shared-discount-dialog">Cancel</button>
-				<button class="btn btn-outline-danger" id="remove-shared-discount" type="button" hidden>Remove Discount</button>
-				<button class="btn btn-primary" type="submit">Apply Shared Discount</button>
+			<div class="cl-field discount-field">
+				<span class="cl-label" id="shared-type-label">Discount type</span>
+				<div class="payment-modes discount-types" role="group" aria-labelledby="shared-type-label">
+					<button class="payment-mode discount-type secondary" type="button" data-discount-type="PWD" aria-pressed="false">PWD</button>
+					<button class="payment-mode discount-type" type="button" data-discount-type="SC" aria-pressed="true">SC</button>
+				</div>
+			</div>
+			<div class="sc-credentials" id="shared-credentials"></div>
+			<p class="cl-alert cl-alert-danger discount-error" id="shared-discount-error" role="alert" hidden></p>
+			<div class="cl-dialog-actions">
+				<button class="cl-btn cl-btn-secondary" type="button" data-close-dialog="shared-discount-dialog">Cancel</button>
+				<button class="cl-btn cl-btn-danger-outline" id="remove-shared-discount" type="button" hidden>Remove Discount</button>
+				<button class="cl-btn cl-btn-primary" type="submit">Apply Shared Bill Discount</button>
 			</div>
 		</form>
 	</dialog>
 
-	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 	<script>
 		(function () {
 			'use strict';
 
+			const posIsOwner = <?= posIsOwner() ? 'true' : 'false' ?>;
+			const posCanTransact = !posIsOwner;
+			const posCsrfToken = <?= json_encode(posCsrfToken()) ?>;
 			const currency = new Intl.NumberFormat('en-PH', {
 				style: 'currency',
 				currency: 'PHP',
@@ -477,10 +695,47 @@ try {
 			const itemizedDialog = document.getElementById('itemized-discount-dialog');
 			const sharedDialog = document.getElementById('shared-discount-dialog');
 			const cart = new Map();
+			const managerApprovalDialog = document.getElementById('manager-approval-dialog');
+			const managerApprovalForm = document.getElementById('manager-approval-form');
+			const managerApprovalCancel = document.getElementById('cancel-manager-approval');
+			if (managerApprovalForm) {
+				managerApprovalForm.addEventListener('submit', function (event) {
+					event.preventDefault();
+					finishManagerApproval({
+						managerUsername: document.getElementById('void-manager-username').value.trim(),
+						managerPassword: document.getElementById('void-manager-password').value
+					});
+				});
+				managerApprovalCancel.addEventListener('click', function () {
+					finishManagerApproval(null);
+				});
+				managerApprovalDialog.addEventListener('cancel', function (event) {
+					event.preventDefault();
+					finishManagerApproval(null);
+				});
+			}
+			let managerApprovalResolver = null;
+			function finishManagerApproval(credentials) {
+				if (managerApprovalResolver === null) return;
+				const resolve = managerApprovalResolver;
+				managerApprovalResolver = null;
+				managerApprovalDialog.close();
+				resolve(credentials);
+			}
+			function requestManagerApproval() {
+				if (posIsOwner) return Promise.resolve({managerUsername: '', managerPassword: ''});
+				managerApprovalForm.reset();
+				return new Promise(function (resolve) {
+					managerApprovalResolver = resolve;
+					managerApprovalDialog.showModal();
+				});
+			}
 			let nextCartLineId = 1;
 			const invoiceDay = <?= json_encode($invoiceDay) ?>;
 			let nextInvoiceSequence = <?= (int)$nextInvoiceSequence ?>;
 			let discountMode = 'None';
+			let discountType = 'SC';
+			let editingDiscountType = 'SC';
 			let sharedDiscount = null;
 			let activeLineId = null;
 			let transactionInProgress = false;
@@ -500,11 +755,19 @@ try {
 				return Number.isSafeInteger(cents) && cents <= 9999999999 ? cents : null;
 			}
 
+			function updateDiscountTypeButtons() {
+				document.querySelectorAll('.discount-type').forEach(function (button) {
+					const selected = button.dataset.discountType === editingDiscountType;
+					button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+					button.classList.toggle('secondary', !selected);
+				});
+			}
+
 			function collectCredentials(container) {
 				return Array.from(container.querySelectorAll('.sc-credential')).map(function (row) {
 					return {
-						SCId: row.querySelector('[name="sc-id"]').value.trim(),
-						SCName: row.querySelector('[name="sc-name"]').value.trim()
+						DId: row.querySelector('[name="discount-id"]').value.trim(),
+						DName: row.querySelector('[name="discount-name"]').value.trim()
 					};
 				});
 			}
@@ -516,25 +779,22 @@ try {
 					const fieldset = document.createElement('fieldset');
 					fieldset.className = 'sc-credential';
 					const legend = document.createElement('legend');
-					legend.className = 'float-none w-auto px-1 mb-0 fs-6 fw-semibold';
-					legend.textContent = 'Senior Citizen ' + (index + 1);
+					legend.textContent = 'Discounted customer ' + (index + 1);
 					fieldset.appendChild(legend);
 
-					[['SC ID Number', 'sc-id', 'text', 100], ['Name', 'sc-name', 'text', 150]].forEach(function (field, fieldIndex) {
+					[['ID', 'discount-id', 'text', 100], ['Full Name', 'discount-name', 'text', 150]].forEach(function (field, fieldIndex) {
 						const inputId = container.id + '-' + index + '-' + fieldIndex;
 						const label = document.createElement('label');
 						label.htmlFor = inputId;
-						label.className = 'form-label small mb-0 align-self-center';
 						label.textContent = field[0];
 						const input = document.createElement('input');
 						input.id = inputId;
-						input.className = 'form-control form-control-sm';
 						input.name = field[1];
 						input.type = field[2];
 						input.maxLength = field[3];
 						input.required = true;
 						input.autocomplete = 'off';
-						input.value = previous[index] ? (fieldIndex === 0 ? previous[index].SCId : previous[index].SCName) : '';
+						input.value = previous[index] ? (fieldIndex === 0 ? previous[index].DId : previous[index].DName) : '';
 						fieldset.append(label, input);
 					});
 					container.appendChild(fieldset);
@@ -544,9 +804,9 @@ try {
 			function validateCredentials(entries, allowExistingAcrossItems) {
 				const seen = new Set();
 				for (const entry of entries) {
-					if (entry.SCId === '' || entry.SCName === '') return 'Enter both the SC ID number and name.';
-					const idKey = entry.SCId.toLocaleUpperCase();
-					if (seen.has(idKey) && !allowExistingAcrossItems) return 'Enter each SC ID only once.';
+					if (entry.DId === '' || entry.DName === '') return 'Enter both the ID and full name.';
+					const idKey = entry.DId.toLocaleUpperCase();
+					if (seen.has(idKey) && !allowExistingAcrossItems) return 'Enter each ID only once.';
 					seen.add(idKey);
 				}
 				return '';
@@ -579,19 +839,13 @@ try {
 					let deduction = 0;
 					cart.forEach(function (item) {
 						if (item.discountedQuantity === 0) return;
-						const netUnitCents = Math.round(item.priceCents / 1.12);
-						const seniorDiscountCents = Math.round(netUnitCents * 0.20);
-						const payableUnitCents = netUnitCents - seniorDiscountCents;
-						deduction += (item.priceCents - payableUnitCents) * item.discountedQuantity;
+						deduction += item.priceCents * item.discountedQuantity;
 					});
-					return deduction;
+					return Math.round(deduction * 0.20);
 				}
 				if (discountMode === 'Shared Bill' && sharedDiscount) {
-					const scCount = sharedDiscount.seniorCitizens.length;
-					const eligibleGrossCents = Math.round(subtotalCents * scCount / sharedDiscount.totalPax);
-					const netCents = Math.round(eligibleGrossCents / 1.12);
-					const seniorDiscountCents = Math.round(netCents * 0.20);
-					return eligibleGrossCents - (netCents - seniorDiscountCents);
+					const qualifiedCount = sharedDiscount.qualifiedPeople.length;
+					return Math.round(subtotalCents / sharedDiscount.totalPax * qualifiedCount * 0.20);
 				}
 				return 0;
 			}
@@ -622,15 +876,13 @@ try {
 				const rowActions = document.createElement('div');
 				rowActions.className = 'cart-row-actions';
 				const tagButton = document.createElement('button');
-				tagButton.className = 'btn btn-outline-primary btn-sm';
 				tagButton.type = 'button';
 				tagButton.disabled = discountMode === 'Shared Bill';
-				tagButton.textContent = 'Tag SC';
+				tagButton.textContent = 'Tag Discount';
 				tagButton.addEventListener('click', function () {
 					openItemizedDiscount(lineId);
 				});
 				const viewButton = document.createElement('button');
-				viewButton.className = 'btn btn-outline-secondary btn-sm';
 				viewButton.type = 'button';
 				viewButton.hidden = item.discountedQuantity === 0;
 				viewButton.textContent = 'View';
@@ -638,7 +890,7 @@ try {
 					openItemizedDiscountView(lineId);
 				});
 				const voidButton = document.createElement('button');
-				voidButton.className = 'btn btn-outline-danger btn-sm void-item';
+				voidButton.className = 'void-item';
 				voidButton.type = 'button';
 				voidButton.textContent = 'Void Item';
 				voidButton.disabled = voidActionInProgress || transactionInProgress;
@@ -670,22 +922,21 @@ try {
 				content.className = 'cart-row-content';
 				const name = document.createElement('p');
 				name.className = 'cart-product-name';
-				name.textContent = item.name + (item.discountedQuantity > 0 ? ' (SC)' : '');
+				name.textContent = item.name + (item.discountedQuantity > 0 ? ' (Discount)' : '');
 
 				const quantityControl = document.createElement('div');
 				quantityControl.className = 'quantity-control';
 				const decrease = document.createElement('button');
-				decrease.className = 'btn btn-outline-secondary btn-sm';
 				decrease.type = 'button';
 				decrease.setAttribute('aria-label', 'Decrease quantity');
 				decrease.textContent = '-';
-				const minimumQuantity = item.discountedQuantity > 0 ? item.assignedSc.length : 1;
+				const minimumQuantity = item.discountedQuantity > 0 ? item.assignedDiscounts.length : 1;
 				decrease.disabled = item.quantity <= minimumQuantity;
 				decrease.addEventListener('click', function () {
 					setQuantity(lineId, item.quantity - 1);
 				});
 				const quantity = document.createElement('input');
-				quantity.className = 'form-control form-control-sm quantity-input';
+				quantity.className = 'quantity-input';
 				quantity.type = 'number';
 				quantity.min = String(minimumQuantity);
 				quantity.max = String(Math.max(item.quantity, item.stock - getProductQuantity(item.productId, lineId)));
@@ -698,7 +949,6 @@ try {
 					setQuantity(lineId, Number.isNaN(entered) ? minimumQuantity : entered);
 				});
 				const increase = document.createElement('button');
-				increase.className = 'btn btn-outline-secondary btn-sm';
 				increase.type = 'button';
 				increase.setAttribute('aria-label', 'Increase quantity');
 				increase.textContent = '+';
@@ -718,7 +968,7 @@ try {
 				if (item.discountedQuantity > 0) {
 					const summary = document.createElement('p');
 					summary.className = 'discount-summary';
-					summary.textContent = 'SC discount applied';
+					summary.textContent = 'Discount applied';
 					content.appendChild(summary);
 				}
 
@@ -741,16 +991,16 @@ try {
 				subtotalOutput.textContent = formatMoney(subtotalCents);
 				discountOutput.textContent = '- ' + formatMoney(discountCents);
 				amountDueOutput.textContent = formatMoney(amountDueCents);
-				document.getElementById('void-cart').disabled = cart.size === 0 || voidActionInProgress || transactionInProgress;
-				document.getElementById('open-checkout').disabled = cart.size === 0 || voidActionInProgress || transactionInProgress;
+				document.getElementById('void-cart').disabled = !posCanTransact || cart.size === 0 || voidActionInProgress || transactionInProgress;
+				document.getElementById('open-checkout').disabled = !posCanTransact || cart.size === 0 || voidActionInProgress || transactionInProgress;
 				sharedDiscountButton.disabled = cart.size === 0 || discountMode === 'Itemized';
 				sharedDiscountButton.textContent = discountMode === 'Shared Bill'
-					? 'Edit Shared SC Discount'
-					: 'Apply SC Discount (Shared)';
+					? 'Edit Shared Bill Discount'
+					: 'Apply Shared Bill Discount';
 				productGrid.querySelectorAll('.product-card').forEach(function (card) {
 					const stock = Number.parseInt(card.dataset.productStock, 10);
 					const remaining = Math.max(0, stock - getProductQuantity(card.dataset.productId));
-					card.disabled = remaining === 0 || voidActionInProgress || transactionInProgress;
+					card.disabled = !posCanTransact || remaining === 0 || voidActionInProgress || transactionInProgress;
 					card.querySelector('.product-stock').textContent = remaining > 0
 						? remaining + ' Stock Left'
 						: 'No Stock';
@@ -760,7 +1010,7 @@ try {
 			function setQuantity(lineId, quantity) {
 				const item = cart.get(lineId);
 				if (!item) return;
-				const minimum = item.discountedQuantity > 0 ? item.assignedSc.length : 1;
+				const minimum = item.discountedQuantity > 0 ? item.assignedDiscounts.length : 1;
 				const maximum = Math.max(item.quantity, item.stock - getProductQuantity(item.productId, lineId));
 				item.quantity = Math.max(minimum, Math.min(maximum, quantity));
 				if (item.discountedQuantity > 0) item.discountedQuantity = item.quantity;
@@ -778,8 +1028,10 @@ try {
 				discountedQuantity.value = String(item.discountedQuantity || 1);
 				const scCount = document.getElementById('itemized-sc-count');
 				scCount.max = discountedQuantity.value;
-				scCount.value = String(item.assignedSc.length || 1);
-				buildCredentialInputs(document.getElementById('itemized-credentials'), Number(scCount.value), item.assignedSc);
+				scCount.value = String(item.assignedDiscounts.length || 1);
+				buildCredentialInputs(document.getElementById('itemized-credentials'), Number(scCount.value), item.assignedDiscounts);
+				editingDiscountType = discountType;
+				updateDiscountTypeButtons();
 				document.getElementById('remove-itemized-tag').hidden = item.discountedQuantity === 0;
 				document.getElementById('itemized-discount-error').hidden = true;
 				itemizedDialog.showModal();
@@ -789,25 +1041,21 @@ try {
 				const item = cart.get(lineId);
 				if (!item || item.discountedQuantity === 0) return;
 
-				const netUnitCents = Math.round(item.priceCents / 1.12);
-				const payableUnitCents = netUnitCents - Math.round(netUnitCents * 0.20);
-				const discountCents = (item.priceCents - payableUnitCents) * item.discountedQuantity;
+				const discountCents = Math.round(item.priceCents * item.discountedQuantity * 0.20);
 				document.getElementById('itemized-discount-view-product').textContent = item.name;
 				document.getElementById('itemized-discount-view-quantity').textContent =
 					'Discounted quantity: ' + item.discountedQuantity;
 				document.getElementById('itemized-discount-view-amount').textContent =
-					'SC discount applied: ' + formatMoney(discountCents);
+					'Discount applied: ' + formatMoney(discountCents);
 
 				const credentials = document.getElementById('itemized-discount-view-credentials');
 				credentials.replaceChildren();
 				const heading = document.createElement('p');
-				heading.className = 'fw-semibold mb-1';
-				heading.textContent = 'Senior Citizen(s):';
+				heading.textContent = discountType + ' customer(s):';
 				const list = document.createElement('ul');
-				list.className = 'mb-0';
-				item.assignedSc.forEach(function (entry) {
+				item.assignedDiscounts.forEach(function (entry) {
 					const listItem = document.createElement('li');
-					listItem.textContent = entry.SCName + ' (ID: ' + entry.SCId + ')';
+					listItem.textContent = entry.DName + ' (ID: ' + entry.DId + ')';
 					list.appendChild(listItem);
 				});
 				credentials.append(heading, list);
@@ -818,13 +1066,15 @@ try {
 				if (discountMode === 'Itemized' || cart.size === 0) return;
 				document.getElementById('shared-total-pax').value = sharedDiscount ? String(sharedDiscount.totalPax) : '';
 				document.getElementById('shared-sc-count').value = sharedDiscount
-					? String(sharedDiscount.seniorCitizens.length)
+					? String(sharedDiscount.qualifiedPeople.length)
 					: '1';
 				document.getElementById('shared-sc-count').max = sharedDiscount ? String(sharedDiscount.totalPax) : '';
+				editingDiscountType = discountType;
+				updateDiscountTypeButtons();
 				buildCredentialInputs(
 					document.getElementById('shared-credentials'),
-					sharedDiscount ? sharedDiscount.seniorCitizens.length : 1,
-					sharedDiscount ? sharedDiscount.seniorCitizens : []
+					sharedDiscount ? sharedDiscount.qualifiedPeople.length : 1,
+					sharedDiscount ? sharedDiscount.qualifiedPeople : []
 				);
 				document.getElementById('remove-shared-discount').hidden = !sharedDiscount;
 				document.getElementById('shared-discount-error').hidden = true;
@@ -878,6 +1128,12 @@ try {
 			});
 			bindCredentialCount('itemized-sc-count', 'itemized-credentials', 'itemized-quantity');
 			bindCredentialCount('shared-sc-count', 'shared-credentials', null);
+			document.querySelectorAll('.discount-type').forEach(function (button) {
+				button.addEventListener('click', function () {
+					editingDiscountType = button.dataset.discountType;
+					updateDiscountTypeButtons();
+				});
+			});
 
 			document.getElementById('itemized-discount-form').addEventListener('submit', function (event) {
 				event.preventDefault();
@@ -890,15 +1146,16 @@ try {
 				if (!Number.isInteger(quantity) || quantity < 1 || quantity > item.quantity) {
 					error.textContent = 'Choose a discounted quantity within the cart quantity.';
 				} else if (entries.length < 1 || entries.length > quantity) {
-					error.textContent = 'SC count must be at least one and cannot exceed the discounted quantity.';
+					error.textContent = 'Qualified customer count must be at least one and cannot exceed the discounted quantity.';
 				} else if (validationMessage) {
 					error.textContent = validationMessage;
 				} else {
+					discountType = editingDiscountType;
 					const untaggedQuantity = item.quantity - quantity;
 					if (untaggedQuantity > 0) {
 						item.quantity = quantity;
 						item.discountedQuantity = quantity;
-						item.assignedSc = entries;
+						item.assignedDiscounts = entries;
 						const untaggedLine = {
 							name: item.name,
 							productId: item.productId,
@@ -906,12 +1163,12 @@ try {
 							stock: item.stock,
 							quantity: untaggedQuantity,
 							discountedQuantity: 0,
-							assignedSc: []
+							assignedDiscounts: []
 						};
 						cart.set(createCartLineId(), untaggedLine);
 					} else {
 						item.discountedQuantity = quantity;
-						item.assignedSc = entries;
+						item.assignedDiscounts = entries;
 					}
 					discountMode = 'Itemized';
 					sharedDiscount = null;
@@ -929,15 +1186,16 @@ try {
 				const error = document.getElementById('shared-discount-error');
 				const validationMessage = validateCredentials(entries, false);
 				if (!Number.isInteger(totalPax) || totalPax < 1 || entries.length < 1 || entries.length > totalPax) {
-					error.textContent = 'Total Pax must be at least the SC count.';
+					error.textContent = 'Total Pax must be at least the qualified customer count.';
 				} else if (validationMessage) {
 					error.textContent = validationMessage;
 				} else {
 					discountMode = 'Shared Bill';
-					sharedDiscount = {totalPax: totalPax, seniorCitizens: entries};
+					discountType = editingDiscountType;
+					sharedDiscount = {totalPax: totalPax, qualifiedPeople: entries};
 					cart.forEach(function (item) {
 						item.discountedQuantity = 0;
-						item.assignedSc = [];
+						item.assignedDiscounts = [];
 					});
 					sharedDialog.close();
 					renderCart();
@@ -949,7 +1207,7 @@ try {
 				const item = cart.get(activeLineId);
 				if (!item) return;
 				item.discountedQuantity = 0;
-				item.assignedSc = [];
+				item.assignedDiscounts = [];
 				if (!hasItemizedDiscount()) discountMode = 'None';
 				itemizedDialog.close();
 				renderCart();
@@ -962,7 +1220,7 @@ try {
 			});
 
 			productGrid.addEventListener('click', function (event) {
-				if (voidActionInProgress || transactionInProgress) return;
+				if (!posCanTransact || voidActionInProgress || transactionInProgress) return;
 				const card = event.target.closest('.product-card');
 				if (!card || card.disabled) return;
 
@@ -987,7 +1245,7 @@ try {
 						stock: stock,
 						quantity: 1,
 						discountedQuantity: 0,
-						assignedSc: []
+						assignedDiscounts: []
 					});
 				}
 				renderCart();
@@ -1038,9 +1296,14 @@ try {
 			});
 
 			async function recordPreCheckoutVoid(items, reason) {
+				const approval = await requestManagerApproval();
 				const status = document.getElementById('transaction-status');
 				status.hidden = false;
-				status.classList.remove('error');
+				status.classList.toggle('error', approval === null);
+				if (approval === null) {
+					status.textContent = 'Manager approval cancelled.';
+					return false;
+				}
 				status.textContent = 'Recording pre-checkout void...';
 				try {
 					const response = await fetch('pvoid.php', {
@@ -1048,6 +1311,9 @@ try {
 						headers: {'Content-Type': 'application/json'},
 						body: JSON.stringify({
 							action: 'pre_checkout',
+							csrfToken: posCsrfToken,
+							managerUsername: approval.managerUsername,
+							managerPassword: approval.managerPassword,
 							reason: reason,
 							cart: items.map(function (item) {
 								return {
@@ -1065,6 +1331,10 @@ try {
 					status.classList.add('error');
 					status.textContent = error instanceof Error ? error.message : 'The cart void could not be recorded.';
 					return false;
+				} finally {
+					if (approval.managerPassword) {
+						document.getElementById('void-manager-password').value = '';
+					}
 				}
 			}
 			sharedDiscountButton.addEventListener('click', openSharedDiscount);
@@ -1093,8 +1363,7 @@ try {
 				document.querySelectorAll('[data-payment-mode]').forEach(function (button) {
 					const selected = button.dataset.paymentMode === paymentMode;
 					button.setAttribute('aria-pressed', selected ? 'true' : 'false');
-					button.classList.toggle('btn-primary', selected);
-					button.classList.toggle('btn-outline-primary', !selected);
+					button.classList.toggle('secondary', !selected);
 				});
 			}
 			document.querySelectorAll('[data-payment-mode]').forEach(function (button) {
@@ -1169,12 +1438,13 @@ try {
 					paymentMode: paymentMode,
 					referenceNo: paymentMode === 'Cash' ? null : referenceNo,
 					discountMode: discountMode,
+					discountType: discountMode === 'None' ? null : discountType,
 					cart: Array.from(cart.entries()).map(function (entry) {
 						return {
 							productId: Number(entry[1].productId),
 							quantity: entry[1].quantity,
 							discountedQuantity: entry[1].discountedQuantity,
-							assignedSc: entry[1].assignedSc
+							assignedDiscounts: entry[1].assignedDiscounts
 						};
 					})
 				};
@@ -1192,7 +1462,7 @@ try {
 					const response = await fetch('complete_counter_transaction.php', {
 						method: 'POST',
 						headers: {'Content-Type': 'application/json'},
-						body: JSON.stringify(payload)
+						body: JSON.stringify({...payload, csrfToken: posCsrfToken})
 					});
 					const result = await response.json();
 					if (!response.ok) throw new Error(result.message || 'The transaction could not be completed.');
@@ -1207,6 +1477,9 @@ try {
 					});
 					cart.clear();
 					discountMode = 'None';
+					discountType = 'SC';
+					editingDiscountType = 'SC';
+					updateDiscountTypeButtons();
 					sharedDiscount = null;
 					nextInvoiceSequence += 1;
 					renderCart();

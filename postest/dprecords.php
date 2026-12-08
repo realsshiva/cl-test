@@ -1,5 +1,6 @@
 <?php
-require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/pos_auth.php';
+posRequireLogin();
 
 function e($value): string
 {
@@ -71,9 +72,14 @@ if ($loadError === '') {
 		$dispatchRecordsQuery = $conn->prepare(
 		'SELECT dr.`dr-Id`, dr.`dr-Timestamp`, dr.`dr-ReceivedQty`,
 		        dr.`dr-ExpiryDate`, dr.`dr-Status`, dl.`dl-QtyToSend`,
+		        COALESCE(cashier.`ua-fullName`, \'Not recorded\') AS `cashierName`,
+		        COALESCE(manager.`ua-fullName`, \'Not recorded\') AS `managerName`,
 		        r.`rec-Name`, v.`recvar-Type`
 		 FROM `m9-dispatch_record` dr
 		 JOIN `m8-dispatch_log` dl ON dl.`dl-Id` = dr.`dl-Id`
+		 LEFT JOIN `m16_shift_xmaster` shift ON shift.`sxm-shiftId` = dr.`sxm-shiftId`
+		 LEFT JOIN `m15-user_account` cashier ON cashier.`ua-userID` = shift.`ua-userID`
+		 LEFT JOIN `m15-user_account` manager ON manager.`ua-userID` = dr.`ua-managerUserId`
 		 JOIN `m22-recipe_master` r ON r.`rec-Id` = dl.`rec-Id`
 		 LEFT JOIN `m222-recipe_variant3` v
 		   ON v.`recvar-Id` = dl.`dl-RecipeVariant` AND v.`rec-Id` = dl.`rec-Id`
@@ -103,106 +109,83 @@ if ($loadError === '') {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Dispatch Records</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-	<link rel="stylesheet" href="/cl-test/invtest/nav.css?v=20261103">
-	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+	<title>Dispatch Records · CakeLab POS</title>
+	<?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('pos'); ?>
+	<style>
+		.date-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 0; }
+		.date-filter .cl-field { margin: 0; min-width: 170px; }
+		.period-label { margin: 0 0 10px; color: var(--cl-muted); font-size: .9rem; }
+	</style>
 </head>
-<body class="bg-body-tertiary">
+<body<?= $embedded ? ' class="cl-embedded"' : '' ?>>
 	<?php if (!$embedded): ?>
 		<?php include __DIR__ . '/pos_nav.php'; ?>
 	<?php endif; ?>
-	<?php
-	$statusBadges = ['Received' => 'text-bg-success', 'Cancelled' => 'text-bg-secondary'];
-	// Inside the Records frame, these links open the full page instead of nesting it in the frame.
-	$linkTarget = $embedded ? ' target="_top"' : '';
-	$filterBase = 'dprecords.php?' . ($embedded ? 'embedded=1&' : '');
-	$rangeLinks = ['today' => 'Today', 'week' => 'This Week', 'month' => 'This Month'];
-	?>
-
-	<main class="<?php echo $embedded ? '' : 'app-main'; ?>">
-		<div class="container-fluid py-4 px-3 px-lg-4">
-			<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-				<div>
-					<h1 class="<?php echo $embedded ? 'h5 fw-semibold' : 'page-title'; ?> mb-1">Dispatch Records</h1>
-					<p class="text-body-secondary mb-0">Dispatches the POS has received or cancelled.</p>
-				</div>
-				<div class="d-flex flex-wrap gap-2">
-					<a class="btn btn-outline-secondary btn-sm" href="<?php echo $embedded ? 'records.php?view=dispatches' : 'incoming.php'; ?>"<?php echo $linkTarget; ?>><i class="bi bi-box-arrow-in-down me-1"></i>Incoming Dispatches</a>
-					<a class="btn btn-outline-secondary btn-sm" href="<?php echo $embedded ? 'records.php?view=waste' : 'inventory.php'; ?>"<?php echo $linkTarget; ?>><i class="bi bi-boxes me-1"></i>Inventory</a>
-				</div>
+	<main class="cl-main">
+		<header class="cl-page-header">
+			<div>
+				<p class="cl-eyebrow">Records</p>
+				<h1 class="cl-title">Dispatch Records</h1>
+				<p class="cl-subtitle">Dispatches from the kitchen that were received or cancelled.</p>
 			</div>
-
-			<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-				<nav class="nav nav-pills gap-1" aria-label="Filter dispatch records">
-					<?php foreach ($rangeLinks as $rangeKey => $rangeLabel): ?>
-						<a class="nav-link py-1 px-3<?php echo $range === $rangeKey ? ' active' : ' border bg-body'; ?>"
-							href="<?php echo e($filterBase . 'range=' . $rangeKey); ?>"
-							<?php echo $range === $rangeKey ? 'aria-current="page"' : ''; ?>><?php echo e($rangeLabel); ?></a>
+		</header>
+		<div class="cl-toolbar">
+			<nav class="cl-tabs" aria-label="Filter dispatch records">
+				<a href="dprecords.php?<?= $embedded ? 'embedded=1&amp;' : '' ?>range=today" <?= $range === 'today' ? 'aria-current="page"' : '' ?>>Today</a>
+				<a href="dprecords.php?<?= $embedded ? 'embedded=1&amp;' : '' ?>range=week" <?= $range === 'week' ? 'aria-current="page"' : '' ?>>This week</a>
+				<a href="dprecords.php?<?= $embedded ? 'embedded=1&amp;' : '' ?>range=month" <?= $range === 'month' ? 'aria-current="page"' : '' ?>>This month</a>
+			</nav>
+			<form class="date-filter" method="get" action="dprecords.php">
+				<?php if ($embedded): ?><input type="hidden" name="embedded" value="1"><?php endif; ?>
+				<input type="hidden" name="range" value="day">
+				<div class="cl-field">
+					<label for="dispatch-date">Specific date</label>
+					<input id="dispatch-date" name="date" type="date" value="<?= e($range === 'day' ? $selectedDate : '') ?>" required>
+				</div>
+				<button class="cl-btn cl-btn-secondary" type="submit">Show date</button>
+			</form>
+		</div>
+		<?php if ($dateError !== ''): ?><p class="cl-alert cl-alert-danger" role="alert"><?= e($dateError) ?></p><?php endif; ?>
+		<p class="period-label">Showing: <strong><?= e($periodLabel) ?></strong></p>
+		<div class="cl-table-wrap">
+			<table class="cl-table">
+				<thead>
+					<tr>
+						<th>Timestamp</th>
+						<th>Product</th>
+						<th>Variant</th>
+						<th class="cl-num">Qty sent</th>
+						<th class="cl-num">Qty received</th>
+						<th>Expiration</th>
+						<th>Retail cashier</th>
+						<th>Approved by</th>
+						<th>Status</th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php if ($loadError !== ''): ?>
+					<tr><td colspan="9"><p class="cl-alert cl-alert-danger" style="margin:0"><?= e($loadError) ?></p></td></tr>
+				<?php elseif (!$dispatchRecords): ?>
+					<tr><td colspan="9" class="cl-empty"><strong>No dispatch records</strong>Nothing was received or cancelled in this period.</td></tr>
+				<?php else: ?>
+					<?php foreach ($dispatchRecords as $record): ?>
+						<?php $statusTone = ['received' => 'cl-tag-success', 'cancelled' => 'cl-tag-danger'][strtolower((string)$record['dr-Status'])] ?? 'cl-tag-neutral'; ?>
+						<tr>
+							<td class="cl-muted"><?php echo e($record['dr-Timestamp']); ?></td>
+							<td class="cl-strong"><?php echo e($record['rec-Name']); ?></td>
+							<td><?php echo e($record['recvar-Type'] ?? 'Unknown variant'); ?></td>
+							<td class="cl-num"><?php echo e($record['dl-QtyToSend']); ?></td>
+							<td class="cl-num"><?php echo e($record['dr-ReceivedQty']); ?></td>
+							<td><?php echo e($record['dr-ExpiryDate']); ?></td>
+							<td><?php echo e($record['cashierName']); ?></td>
+							<td><?php echo e($record['managerName']); ?></td>
+							<td><span class="cl-tag <?php echo $statusTone; ?>"><?php echo e($record['dr-Status']); ?></span></td>
+						</tr>
 					<?php endforeach; ?>
-				</nav>
-				<form class="d-flex flex-wrap align-items-center gap-2 ms-lg-2" method="get" action="dprecords.php">
-					<?php if ($embedded): ?><input type="hidden" name="embedded" value="1"><?php endif; ?>
-					<input type="hidden" name="range" value="day">
-					<label for="dispatch-date" class="small text-body-secondary">Date</label>
-					<input id="dispatch-date" class="form-control form-control-sm w-auto<?php echo $range === 'day' ? ' border-primary' : ''; ?>" name="date" type="date" value="<?php echo e($range === 'day' ? $selectedDate : ''); ?>" required>
-					<button class="btn btn-outline-primary btn-sm" type="submit"><i class="bi bi-calendar-event me-1"></i>Show Date</button>
-				</form>
-			</div>
-
-			<?php if ($dateError !== ''): ?>
-				<div class="alert alert-warning py-2" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($dateError); ?></div>
-			<?php endif; ?>
-			<?php if ($loadError !== ''): ?>
-				<div class="alert alert-danger py-2" role="alert"><i class="bi bi-exclamation-octagon me-2"></i><?php echo e($loadError); ?></div>
-			<?php endif; ?>
-
-			<div class="card border-0 shadow-sm">
-				<div class="card-header bg-body small text-body-secondary">
-					<i class="bi bi-calendar3 me-1"></i>Showing: <span class="fw-semibold text-body"><?php echo e($periodLabel); ?></span>
-				</div>
-				<div class="table-responsive">
-					<table class="table table-hover align-middle mb-0">
-						<thead class="table-light">
-							<tr>
-								<th>Timestamp</th>
-								<th>Product Name</th>
-								<th>Product Variant</th>
-								<th class="text-end">Quantity Sent</th>
-								<th class="text-end">Received Quantity</th>
-								<th>Expiration Date</th>
-								<th>Status</th>
-							</tr>
-						</thead>
-						<tbody>
-						<?php if ($loadError !== ''): ?>
-							<tr><td colspan="7" class="text-center text-body-secondary py-5"><i class="bi bi-exclamation-circle d-block fs-2 mb-2"></i>Dispatch records are unavailable.</td></tr>
-						<?php elseif (!$dispatchRecords): ?>
-							<tr><td colspan="7" class="text-center text-body-secondary py-5"><i class="bi bi-inbox d-block fs-2 mb-2"></i>There are no received or cancelled dispatch records for this period.</td></tr>
-						<?php else: ?>
-							<?php foreach ($dispatchRecords as $record): ?>
-								<tr>
-									<td class="text-nowrap"><?php echo e($record['dr-Timestamp']); ?></td>
-									<td class="fw-medium"><?php echo e($record['rec-Name']); ?></td>
-									<td><?php echo e($record['recvar-Type'] ?? 'Unknown variant'); ?></td>
-									<td class="text-end"><?php echo e($record['dl-QtyToSend']); ?></td>
-									<td class="text-end"><?php echo e($record['dr-ReceivedQty']); ?></td>
-									<td class="text-nowrap"><?php echo e($record['dr-ExpiryDate']); ?></td>
-									<td><span class="badge <?php echo $statusBadges[$record['dr-Status']] ?? 'text-bg-light'; ?>"><?php echo e($record['dr-Status']); ?></span></td>
-								</tr>
-							<?php endforeach; ?>
-						<?php endif; ?>
-						</tbody>
-					</table>
-				</div>
-				<?php if ($dispatchRecords): ?>
-					<div class="card-footer bg-body small text-body-secondary">Showing <?php echo number_format(count($dispatchRecords)); ?> records</div>
 				<?php endif; ?>
-			</div>
+				</tbody>
+			</table>
 		</div>
 	</main>
-
-	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 </body>
 </html>

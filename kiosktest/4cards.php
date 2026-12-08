@@ -19,15 +19,16 @@ session_start();
                 <h1 class="kiosk-brand__title">What are we baking for you today?</h1>
             </span>
         </header>
-        <a class="category-card" href="../invtest/cakebuilder.php?kiosk=1">
+        <!-- Custom cakes are not available yet: the Cake Builder was removed with the Inventory update. -->
+        <div class="category-card" aria-disabled="true" style="opacity: .55; cursor: default; pointer-events: none;">
             <span class="category-card__copy">
                 <span class="category-card__title">Design Your Own</span>
-                <span class="category-card__subtitle">Tailored cakes built from scratch with your custom designs</span>
+                <span class="category-card__subtitle">Custom cakes are coming soon. Please ask our staff for a custom order.</span>
             </span>
             <span class="category-card__icon">
                 <img src="assets/Custom.png" alt="">
             </span>
-        </a>
+        </div>
 
         <a class="category-card" href="standard/scitem.php?cfc-Id=Classic">
             <span class="category-card__copy">

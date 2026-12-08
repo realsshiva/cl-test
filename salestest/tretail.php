@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/../invtest/auth.php';
+invtestRequireStaff();
 require_once __DIR__ . '/../invtest/db.php';
 
 function e($value): string
@@ -78,8 +80,8 @@ if ($loadError === '') {
 			        t.`tm-GrossPrice`, t.`tm-ScDiscount`, t.`tm-AmountTendered`,
 			        t.`tm-DiscountMode`, o.`oi-OrderId`, o.`oi-ProductName`,
 			        o.`oi-Quantity`, o.`oi-isDiscounted`, o.`oi-LineTotal`
-			 FROM `m11.1-transaction_master` t
-			 LEFT JOIN `m11.2-order_items` o
+			 FROM `m11.1-transaction_master2` t
+			 LEFT JOIN `m11.2-order_items2` o
 			   ON o.`tm-TransactionId` = t.`tm-TransactionId`
 			 WHERE t.`tm-TransactionDate` >= ?
 			   AND t.`tm-TransactionDate` < ?
@@ -130,132 +132,133 @@ if ($loadError === '') {
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>POS Transactions</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-	<link rel="stylesheet" href="/cl-test/invtest/nav.css?v=20261103">
-	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+	<title>PoS-Retail Transactions · CakeLab Sales</title>
+	<?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('sales'); ?>
 	<style>
-		/* Off-screen frame that loads a receipt for printing. */
+		.date-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 0; }
+		.date-filter .cl-field { margin: 0; min-width: 170px; }
+		.period-label { margin: 0 0 10px; color: var(--cl-muted); font-size: .9rem; }
+		.cl-table .cl-num { text-align: right; }
+		.nowrap { white-space: nowrap; }
+		.row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+		.details-row > .details-cell { padding: 14px 18px 18px; background: var(--cl-surface-2); }
+		.details-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+		.details-heading h2 { margin: 0; font-size: .95rem; }
+		.details-cell .cl-table-wrap { box-shadow: none; }
+		.details-cell .cl-table th, .details-cell .cl-table td { padding: 8px 12px; }
+		.print-status:empty { display: none; }
+		.print-status { margin: 12px 0 0; }
 		.print-frame { position: fixed; top: 0; left: -10000px; width: 58mm; height: 200mm; border: 0; }
 	</style>
 </head>
-<body class="bg-body-tertiary">
-	<?php
-	// This page is shown inside the Transaction History frame (thistory.php).
-	$rangeLinks = ['today' => 'Today', 'week' => 'This Week', 'month' => 'This Month'];
-	?>
-	<main>
-		<div class="container-fluid py-4 px-3 px-lg-4">
-			<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3">
-				<div>
-					<h1 class="h5 fw-semibold mb-1">PoS-Retail Transactions</h1>
-					<p class="text-body-secondary mb-0">Showing: <span class="fw-medium text-body"><?= e($periodLabel) ?></span></p>
+<body class="cl-embedded">
+	<main class="cl-main">
+		<header class="cl-page-header">
+			<div>
+				<p class="cl-eyebrow">Transaction History</p>
+				<h1 class="cl-title">PoS-Retail Transactions</h1>
+				<p class="cl-subtitle">Counter sales from the retail POS, with their items and receipts.</p>
+			</div>
+		</header>
+		<div class="cl-toolbar">
+			<nav class="cl-tabs" aria-label="Filter transactions">
+				<a href="tretail.php?range=today" <?= $range === 'today' ? 'aria-current="page"' : '' ?>>Today</a>
+				<a href="tretail.php?range=week" <?= $range === 'week' ? 'aria-current="page"' : '' ?>>This week</a>
+				<a href="tretail.php?range=month" <?= $range === 'month' ? 'aria-current="page"' : '' ?>>This month</a>
+			</nav>
+			<form class="date-filter" method="get" action="tretail.php">
+				<input type="hidden" name="range" value="day">
+				<div class="cl-field">
+					<label for="transaction-date">Specific date</label>
+					<input id="transaction-date" name="date" type="date" value="<?= e($range === 'day' ? $selectedDate : '') ?>" required>
 				</div>
-			</div>
-
-			<div class="card border-0 shadow-sm mb-3">
-				<div class="card-body d-flex flex-wrap align-items-center gap-3">
-					<nav class="btn-group" role="group" aria-label="Filter transactions">
-						<?php foreach ($rangeLinks as $rangeValue => $rangeLabel): ?>
-							<a class="btn btn-sm <?= $range === $rangeValue ? 'btn-primary' : 'btn-outline-secondary' ?>"
-								href="tretail.php?range=<?= e($rangeValue) ?>" <?= $range === $rangeValue ? 'aria-current="page"' : '' ?>><?= e($rangeLabel) ?></a>
-						<?php endforeach; ?>
-					</nav>
-					<form class="d-flex flex-wrap align-items-center gap-2" method="get" action="tretail.php">
-						<input type="hidden" name="range" value="day">
-						<label for="transaction-date" class="form-label small text-body-secondary mb-0">Date</label>
-						<input id="transaction-date" class="form-control form-control-sm w-auto" name="date" type="date" value="<?= e($range === 'day' ? $selectedDate : '') ?>" required>
-						<button type="submit" class="btn btn-sm <?= $range === 'day' ? 'btn-primary' : 'btn-outline-primary' ?>"><i class="bi bi-calendar-event me-1"></i>Show Date</button>
-					</form>
-				</div>
-			</div>
-
-			<?php if ($dateError !== ''): ?>
-				<div class="alert alert-warning py-2" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?= e($dateError) ?></div>
-			<?php endif; ?>
-
-			<div class="card border-0 shadow-sm">
-				<?php if ($loadError !== ''): ?>
-					<div class="alert alert-danger m-3 mb-3" role="alert"><i class="bi bi-exclamation-octagon me-2"></i><?= e($loadError) ?></div>
-				<?php elseif (!$transactions): ?>
-					<div class="text-center text-body-secondary py-5"><i class="bi bi-inbox d-block fs-2 mb-2"></i>No transactions found for this period.</div>
-				<?php else: ?>
-					<div class="table-responsive">
-						<table class="table table-hover align-middle mb-0">
-							<thead class="table-light">
-								<tr>
-									<th scope="col">Date</th>
-									<th scope="col">Invoice</th>
-									<th scope="col" class="text-end">Order Qty</th>
-									<th scope="col" class="text-end">Gross Price</th>
-									<th scope="col" class="text-end">Discount</th>
-									<th scope="col" class="text-end">Amount Paid</th>
-									<th scope="col">Action</th>
-								</tr>
-							</thead>
-							<tbody>
-								<?php foreach ($transactions as $transaction): ?>
-									<?php $detailsId = 'details-' . $transaction['id']; ?>
-									<tr>
-										<td class="text-nowrap"><?= e(date('M j, Y g:i A', strtotime((string)$transaction['date']))) ?></td>
-										<td class="fw-medium"><?= e($transaction['invoice']) ?></td>
-										<td class="text-end"><?= e($transaction['quantity']) ?></td>
-										<td class="text-end text-nowrap"><?= e(transactionMoney($transaction['gross'])) ?></td>
-										<td class="text-end text-nowrap"><?= e(transactionMoney($transaction['discount'])) ?></td>
-										<td class="text-end text-nowrap fw-semibold"><?= e(transactionMoney($transaction['paid'])) ?></td>
-										<td class="text-nowrap">
-											<button class="btn btn-outline-primary btn-sm" type="button" aria-expanded="false" aria-controls="<?= e($detailsId) ?>" data-details-toggle>View Details</button>
-											<button class="btn btn-outline-secondary btn-sm ms-1" type="button" data-print-invoice="<?= e($transaction['invoice']) ?>"><i class="bi bi-printer me-1"></i>Print Receipt</button>
-										</td>
-									</tr>
-									<tr class="details-row" id="<?= e($detailsId) ?>" hidden>
-										<td class="bg-body-tertiary p-3" colspan="7">
-											<div class="d-flex align-items-center justify-content-between gap-3 mb-2">
-												<h2 class="h6 fw-semibold mb-0">Items for <?= e($transaction['invoice']) ?></h2>
-												<button class="btn btn-outline-secondary btn-sm" type="button" data-details-hide>Hide</button>
-											</div>
-											<div class="table-responsive border rounded bg-body">
-												<table class="table table-sm align-middle mb-0">
-													<thead class="table-light">
-														<tr>
-															<th scope="col">Product Name</th>
-															<th scope="col" class="text-end">Qty</th>
-															<th scope="col">Discount</th>
-															<th scope="col" class="text-end">Line Total</th>
-														</tr>
-													</thead>
-													<tbody>
-														<?php foreach ($transaction['items'] as $item): ?>
-															<?php
-																$discountLabel = 'None';
-																if ($item['isDiscounted']) {
-																	$discountLabel = $transaction['discountMode'] === 'Shared Bill'
-																		? 'Shared'
-																		: (string)$item['quantity'];
-																}
-															?>
-															<tr>
-																<td><?= e($item['name']) ?></td>
-																<td class="text-end"><?= e($item['quantity']) ?></td>
-																<td><?php if ($item['isDiscounted']): ?><span class="badge text-bg-info"><?= e($discountLabel) ?></span><?php else: ?><span class="text-body-secondary"><?= e($discountLabel) ?></span><?php endif; ?></td>
-																<td class="text-end text-nowrap"><?= e(transactionMoney($item['lineTotal'])) ?></td>
-															</tr>
-														<?php endforeach; ?>
-													</tbody>
-												</table>
-											</div>
-										</td>
-									</tr>
-								<?php endforeach; ?>
-							</tbody>
-						</table>
-					</div>
-					<div class="card-footer bg-body small text-body-secondary">Showing <?= e(number_format(count($transactions))) ?> transactions</div>
-				<?php endif; ?>
-			</div>
-			<p id="print-status" class="small text-body-secondary mt-2 mb-0" role="status" aria-live="polite"></p>
+				<button class="cl-btn cl-btn-secondary" type="submit">Show date</button>
+			</form>
 		</div>
+		<?php if ($dateError !== ''): ?>
+			<p class="cl-alert cl-alert-danger" role="alert"><?= e($dateError) ?></p>
+		<?php endif; ?>
+		<p class="period-label">Showing: <strong><?= e($periodLabel) ?></strong></p>
+
+		<div class="cl-table-wrap">
+			<table class="cl-table">
+				<thead>
+					<tr>
+						<th scope="col">Date</th>
+						<th scope="col">Invoice</th>
+						<th scope="col" class="cl-num">Order qty</th>
+						<th scope="col" class="cl-num">Gross price</th>
+						<th scope="col" class="cl-num">Discount</th>
+						<th scope="col" class="cl-num">Amount paid</th>
+						<th scope="col">Action</th>
+					</tr>
+				</thead>
+				<tbody>
+				<?php if ($loadError !== ''): ?>
+					<tr><td colspan="7"><p class="cl-alert cl-alert-danger" style="margin:0" role="alert"><?= e($loadError) ?></p></td></tr>
+				<?php elseif (!$transactions): ?>
+					<tr><td colspan="7" class="cl-empty"><strong>No transactions</strong>No transactions found for this period.</td></tr>
+				<?php else: ?>
+					<?php foreach ($transactions as $transaction): ?>
+						<?php $detailsId = 'details-' . $transaction['id']; ?>
+						<tr>
+							<td class="cl-muted nowrap"><?= e(date('M j, Y g:i A', strtotime((string)$transaction['date']))) ?></td>
+							<td class="cl-strong nowrap"><?= e($transaction['invoice']) ?></td>
+							<td class="cl-num"><?= e($transaction['quantity']) ?></td>
+							<td class="cl-num"><?= e(transactionMoney($transaction['gross'])) ?></td>
+							<td class="cl-num"><?= e(transactionMoney($transaction['discount'])) ?></td>
+							<td class="cl-num cl-strong"><?= e(transactionMoney($transaction['paid'])) ?></td>
+							<td>
+								<div class="row-actions">
+									<button class="cl-btn cl-btn-secondary cl-btn-sm" type="button" aria-expanded="false" aria-controls="<?= e($detailsId) ?>" data-details-toggle><?= 'View Details' ?></button>
+									<button class="cl-btn cl-btn-secondary cl-btn-sm" type="button" data-print-invoice="<?= e($transaction['invoice']) ?>"><?= clIcon('print') ?>Print receipt</button>
+								</div>
+							</td>
+						</tr>
+						<tr class="details-row" id="<?= e($detailsId) ?>" hidden>
+							<td class="details-cell" colspan="7">
+								<div class="details-heading">
+									<h2>Items for <?= e($transaction['invoice']) ?></h2>
+									<button class="cl-btn cl-btn-ghost cl-btn-sm" type="button" data-details-hide>Hide</button>
+								</div>
+								<div class="cl-table-wrap">
+									<table class="cl-table items-table">
+										<thead>
+											<tr>
+												<th scope="col">Product name</th>
+												<th scope="col" class="cl-num">Qty</th>
+												<th scope="col">Discount</th>
+												<th scope="col" class="cl-num">Line total</th>
+											</tr>
+										</thead>
+										<tbody>
+											<?php foreach ($transaction['items'] as $item): ?>
+												<?php
+													$discountLabel = 'None';
+													if ($item['isDiscounted']) {
+														$discountLabel = $transaction['discountMode'] === 'Shared Bill'
+															? 'Shared'
+															: (string)$item['quantity'];
+													}
+												?>
+												<tr>
+													<td><?= e($item['name']) ?></td>
+													<td class="cl-num"><?= e($item['quantity']) ?></td>
+													<td><?= e($discountLabel) ?></td>
+													<td class="cl-num"><?= e(transactionMoney($item['lineTotal'])) ?></td>
+												</tr>
+											<?php endforeach; ?>
+										</tbody>
+									</table>
+								</div>
+							</td>
+						</tr>
+					<?php endforeach; ?>
+				<?php endif; ?>
+				</tbody>
+			</table>
+		</div>
+		<p class="print-status cl-alert cl-alert-info" id="print-status" role="status" aria-live="polite"></p>
 	</main>
 	<script>
 		(function () {

@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/auth.php';
+invtestRequireLogin();
 require_once __DIR__ . '/db.php';
 
 function e($value): string
@@ -8,12 +10,29 @@ function e($value): string
 
 function toBaseQuantity(float $quantity, string $unit): float
 {
+    return $quantity * unitFactor($unit);
+}
+
+function unitFactor(string $unit): float
+{
     $units = [
         'mg' => 0.001, 'g' => 1.0, 'kg' => 1000.0, 'lb' => 453.592, 'oz' => 28.3495,
-        'mL' => 1.0, 'ml' => 1.0, 'L' => 1000.0, 'cup' => 240.0, 'tbsp' => 15.0,
-        'tsp' => 5.0, 'fl oz' => 29.5735, 'pcs' => 1.0,
+        'ml' => 1.0, 'l' => 1000.0, 'cup' => 240.0, 'tbsp' => 15.0, 'tsp' => 5.0,
+        'fl oz' => 29.5735, 'pcs' => 1.0,
     ];
-    return $quantity * ($units[$unit] ?? 1.0);
+    return $units[strtolower(trim($unit))] ?? 1.0;
+}
+
+function unitFamily(string $unit): string
+{
+    $unit = strtolower(trim($unit));
+    if (in_array($unit, ['mg', 'g', 'kg', 'lb', 'oz'], true)) {
+        return 'weight';
+    }
+    if (in_array($unit, ['ml', 'l', 'cup', 'tbsp', 'tsp', 'fl oz'], true)) {
+        return 'volume';
+    }
+    return $unit === 'pcs' ? 'count' : 'other:' . $unit;
 }
 
 function formatQuantity(float $quantity, string $unit): string
@@ -24,14 +43,14 @@ function formatQuantity(float $quantity, string $unit): string
 
 function fromBaseQuantity(float $quantity, string $unit): float
 {
-    $units = ['mg' => 0.001, 'g' => 1.0, 'kg' => 1000.0, 'mL' => 1.0, 'ml' => 1.0, 'L' => 1000.0, 'pcs' => 1.0];
-    return $quantity / ($units[$unit] ?? 1.0);
+    return $quantity / unitFactor($unit);
 }
 
 $categoryId = trim($_GET['reccat-Id'] ?? '');
 $recipeId = trim($_GET['rec-Id'] ?? '');
 $variantId = trim($_GET['recvar-Id'] ?? '');
-$batchQuantity = (float)($_GET['batch-quantity'] ?? 0);
+$batchQuantity = filter_var($_GET['batch-quantity'] ?? '', FILTER_VALIDATE_INT);
+$batchQuantity = $batchQuantity !== false && $batchQuantity > 0 ? $batchQuantity : 0;
 $isLoaded = ($_GET['action'] ?? '') === 'load';
 $error = '';
 
@@ -106,7 +125,9 @@ if ($isLoaded) {
             $stock->bind_result($stockQuantity, $stockUnit);
             $currentStock = 0.0;
             while ($stock->fetch()) {
-                $currentStock += toBaseQuantity((float)$stockQuantity, (string)$stockUnit);
+                if (unitFamily((string)$stockUnit) === unitFamily((string)$row['ingmaster-UnitType'])) {
+                    $currentStock += toBaseQuantity((float)$stockQuantity, (string)$stockUnit);
+                }
             }
             $stock->close();
 
@@ -130,121 +151,130 @@ if ($isLoaded) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Production Form</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="/cl-test/invtest/nav.css">
-    <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+    <title>Production Form · CakeLab Inventory</title>
+    <?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
+    <style>
+        .cl-main { max-width: 1100px; }
+        .cl-table .cl-num { text-align: right; }
+        .selection-section { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; }
+        .selection-image { display: grid; place-items: center; min-height: 260px; border-radius: var(--cl-radius); background: linear-gradient(135deg, var(--cl-accent-soft), var(--cl-surface-2)); color: var(--cl-accent); }
+        .selection-image .cl-icon { width: 40px; height: 40px; opacity: .5; }
+        .selection-content { min-width: 0; }
+        .selection-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+        .selection-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+        .selection-actions form { margin: 0; }
+        #production-notice:empty { display: none; }
+        #production-notice .cl-alert { margin-bottom: 18px; }
+        .recipe-section { margin-top: 24px; }
+        .preview-hint { display: none; }
+        .cl-table-wrap:has(#ingredient-preview:empty) .preview-hint { display: block; padding: 32px 16px; }
+        @media (max-width: 700px) {
+            .selection-section { grid-template-columns: 1fr; }
+            .selection-image { min-height: 140px; }
+            .selection-fields { grid-template-columns: 1fr; }
+        }
+    </style>
 </head>
-<body class="bg-body-tertiary">
+<body>
     <?php include 'nav.php'; ?>
-
-    <main class="app-main">
-        <div class="container-fluid py-4 px-3 px-lg-4">
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
-                <h1 class="page-title mb-0">Production Selection</h1>
-                <nav class="nav nav-pills gap-2" aria-label="Production pages">
-                    <a class="nav-link active" href="prodform.php" aria-current="page"><i class="bi bi-clipboard-check me-1"></i>Production Form</a>
-                    <a class="nav-link border" href="prodqueue.php"><i class="bi bi-list-task me-1"></i>Production Queue</a>
-                </nav>
+    <main class="cl-main">
+        <header class="cl-page-header">
+            <div>
+                <p class="cl-eyebrow">Operations</p>
+                <h1 class="cl-title">Production selection</h1>
+                <p class="cl-subtitle">Pick a product and batch size to see the ingredients it needs.</p>
             </div>
+            <nav class="cl-tabs" aria-label="Production pages">
+                <a href="prodform.php" aria-current="page">Production form</a>
+                <a href="prodqueue.php">Production queue</a>
+            </nav>
+        </header>
+        <div id="production-notice" aria-live="polite"><?php if ($error !== ''): ?><div class="cl-alert cl-alert-warning"><?php echo e($error); ?></div><?php endif; ?></div>
 
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-body">
-                    <form id="production-selection" method="get" action="prodform.php">
-                        <input type="hidden" name="action" value="load">
-                        <div class="row g-3">
-                            <div class="col-12 col-md-6">
-                                <label for="category" class="form-label">Category</label>
-                                <select id="category" class="form-select" name="reccat-Id" required>
-                                    <option value="">Select category</option>
-                                    <?php foreach ($categories as $category): ?>
-                                        <option value="<?php echo e($category['reccat-Id']); ?>" <?php echo $categoryId === $category['reccat-Id'] ? 'selected' : ''; ?>><?php echo e($category['reccat-Name']); ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-12 col-md-6">
-                                <label for="recipe" class="form-label">Product Name</label>
-                                <select id="recipe" class="form-select" name="rec-Id" required>
-                                    <option value="">Select product</option>
-                                    <?php foreach ($recipes as $recipe): ?>
-                                        <option value="<?php echo e($recipe['rec-Id']); ?>" data-category="<?php echo e($recipe['reccat-Id']); ?>" <?php echo $recipeId === $recipe['rec-Id'] ? 'selected' : ''; ?>><?php echo e($recipe['rec-Name']); ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-12 col-md-6">
-                                <label for="variant" class="form-label">Variant</label>
-                                <select id="variant" class="form-select" name="recvar-Id" required>
-                                    <option value="">Select variant</option>
-                                    <?php foreach ($variants as $variant): ?>
-                                        <option value="<?php echo e($variant['recvar-Id']); ?>" data-recipe="<?php echo e($variant['rec-Id']); ?>" <?php echo $variantId === $variant['recvar-Id'] ? 'selected' : ''; ?>><?php echo e($variant['recvar-Type']); ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div class="col-12 col-md-6">
-                                <label for="batch-quantity" class="form-label">Batch Quantity</label>
-                                <!-- Whole numbers only: prodqueue.php rejects decimal batch quantities on Confirm -->
-                                <input id="batch-quantity" class="form-control" name="batch-quantity" type="number" min="1" step="1" value="<?php echo $batchQuantity > 0 ? e($batchQuantity) : ''; ?>" required>
-                            </div>
-                        </div>
-                        <!-- Fallback without JavaScript; the page script loads the ingredients live and hides this. -->
-                        <div class="mt-3" id="load-button-row">
-                            <button class="btn btn-primary" type="submit"><i class="bi bi-arrow-down-circle me-1"></i>Load</button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-
-            <!-- Replaced in place by the page script whenever the selection changes. -->
-            <div id="production-results" aria-live="polite">
-            <?php if ($error !== ''): ?>
-                <div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?></div>
-            <?php endif; ?>
-
-            <?php if ($isLoaded && $error === ''): ?>
-                <div class="card border-0 shadow-sm">
-                    <div class="card-header bg-body border-bottom py-3">
-                        <h2 class="h6 mb-0">Ingredients Needed</h2>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle mb-0">
-                            <thead class="table-light">
-                                <tr><th>Ingredients Needed</th><th class="text-end">Batch Quantity</th><th class="text-end">Current Stock</th></tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($ingredients as $ingredient): ?>
-                                    <tr>
-                                        <td><?php echo e($ingredient['name']); ?></td>
-                                        <td class="text-end text-nowrap"><?php echo e(formatQuantity($ingredient['required'], $ingredient['requiredUnit'])); ?></td>
-                                        <td class="text-end text-nowrap"><?php echo e(formatQuantity($ingredient['stock'], $ingredient['stockUnit'])); ?></td>
-                                    </tr>
+        <section class="cl-card selection-section" aria-label="Production selection">
+            <div class="selection-image" aria-hidden="true"><?= clIcon('whisk') ?></div>
+            <div class="selection-content">
+                <form id="selection-form" method="get" action="prodform.php">
+                    <input type="hidden" name="action" value="load">
+                    <div class="selection-fields">
+                        <div class="cl-field field">
+                            <label for="category">Category</label>
+                            <select id="category" name="reccat-Id" required>
+                                <option value="">Select category</option>
+                                <?php foreach ($categories as $category): ?>
+                                    <option value="<?php echo e($category['reccat-Id']); ?>" <?php echo $categoryId === $category['reccat-Id'] ? 'selected' : ''; ?>><?php echo e($category['reccat-Name']); ?></option>
                                 <?php endforeach; ?>
-                            </tbody>
-                        </table>
+                            </select>
+                        </div>
+                        <div class="cl-field field">
+                            <label for="recipe">Product name</label>
+                            <select id="recipe" name="rec-Id" required>
+                                <option value="">Select product</option>
+                                <?php foreach ($recipes as $recipe): ?>
+                                    <option value="<?php echo e($recipe['rec-Id']); ?>" data-category="<?php echo e($recipe['reccat-Id']); ?>" <?php echo $recipeId === $recipe['rec-Id'] ? 'selected' : ''; ?>><?php echo e($recipe['rec-Name']); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="cl-field field">
+                            <label for="variant">Variant</label>
+                            <select id="variant" name="recvar-Id" required>
+                                <option value="">Select variant</option>
+                                <?php foreach ($variants as $variant): ?>
+                                    <option value="<?php echo e($variant['recvar-Id']); ?>" data-recipe="<?php echo e($variant['rec-Id']); ?>" <?php echo $variantId === $variant['recvar-Id'] ? 'selected' : ''; ?>><?php echo e($variant['recvar-Type']); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="cl-field field">
+                            <label for="batch-quantity">Batch quantity</label>
+                            <input id="batch-quantity" name="batch-quantity" type="number" min="1" step="1" value="<?php echo $batchQuantity > 0 ? e($batchQuantity) : ''; ?>" required>
+                        </div>
                     </div>
-                    <div class="card-footer bg-body py-3">
-                        <form class="d-flex flex-wrap gap-2" method="post" action="prodqueue.php">
-                            <input type="hidden" name="action" value="confirm_production">
-                            <input type="hidden" name="reccat-Id" value="<?php echo e($categoryId); ?>">
-                            <input type="hidden" name="rec-Id" value="<?php echo e($recipeId); ?>">
-                            <input type="hidden" name="recvar-Id" value="<?php echo e($variantId); ?>">
-                            <input type="hidden" name="batch-quantity" value="<?php echo e($batchQuantity); ?>">
-                            <input type="hidden" name="prodbatch-Name" value="<?php echo e($categoryName . ' | ' . $recipeName . ' | ' . $variantName); ?>">
-                            <button class="btn btn-primary" type="submit"><i class="bi bi-check2-circle me-1"></i>Confirm</button>
-                            <a class="btn btn-outline-secondary" href="prodform.php">Clear</a>
-                        </form>
-                    </div>
+                </form>
+                <div class="selection-actions">
+                    <form id="confirm-form" method="post" action="prodqueue.php">
+                        <input type="hidden" name="action" value="confirm_production">
+                        <input type="hidden" name="reccat-Id" value="<?php echo e($categoryId); ?>">
+                        <input type="hidden" name="rec-Id" value="<?php echo e($recipeId); ?>">
+                        <input type="hidden" name="recvar-Id" value="<?php echo e($variantId); ?>">
+                        <input type="hidden" name="batch-quantity" value="<?php echo e($batchQuantity); ?>">
+                        <button class="cl-btn cl-btn-primary" id="confirm-production" type="submit" <?php echo $isLoaded && $error === '' ? '' : 'disabled'; ?>>Confirm</button>
+                    </form>
+                    <a class="cl-btn cl-btn-secondary" href="prodform.php">Clear</a>
                 </div>
-            <?php endif; ?>
             </div>
-        </div>
-    </main>
+        </section>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+        <section class="cl-card cl-card-flush recipe-section" aria-labelledby="ingredients-heading">
+            <div class="cl-card-header">
+                <h2 class="cl-card-title" id="ingredients-heading">Ingredients needed</h2>
+            </div>
+            <div class="cl-table-wrap">
+                <table class="cl-table">
+                    <thead><tr><th>Ingredients needed</th><th class="cl-num">Batch quantity</th><th class="cl-num">Current stock</th></tr></thead>
+                    <tbody id="ingredient-preview"><?php if ($isLoaded && $error === ''): ?><?php foreach ($ingredients as $ingredient): ?>
+                        <tr>
+                            <td class="cl-strong"><?php echo e($ingredient['name']); ?></td>
+                            <td class="cl-num"><?php echo e(formatQuantity($ingredient['required'], $ingredient['requiredUnit'])); ?></td>
+                            <td class="cl-num"><?php echo e(formatQuantity($ingredient['stock'], $ingredient['stockUnit'])); ?></td>
+                        </tr>
+                    <?php endforeach; ?><?php endif; ?></tbody>
+                </table>
+                <p class="cl-empty preview-hint"><strong>No ingredients to show</strong>Choose a category, product, variant and batch quantity to load them.</p>
+            </div>
+        </section>
+    </main>
     <script>
         const category = document.getElementById('category');
         const recipe = document.getElementById('recipe');
         const variant = document.getElementById('variant');
+        const batchQuantity = document.getElementById('batch-quantity');
+        const selectionForm = document.getElementById('selection-form');
+        const confirmButton = document.getElementById('confirm-production');
+        const ingredientPreview = document.getElementById('ingredient-preview');
+        const noticeArea = document.getElementById('production-notice');
+        const confirmForm = document.getElementById('confirm-form');
+        let pendingRequest = null;
+        let inputTimer = null;
 
         function filterOptions(select, attribute, value) {
             Array.from(select.options).forEach((option, index) => {
@@ -253,91 +283,78 @@ if ($isLoaded) {
             if (select.selectedOptions[0] && select.selectedOptions[0].hidden) select.value = '';
         }
 
-        // ---------- Live loading ----------
-        // Whenever the selection is complete, fetch this page with the same query and swap in its
-        // #production-results, so the ingredients update without pressing Load or reloading the page.
-        const form = document.getElementById('production-selection');
-        const quantity = document.getElementById('batch-quantity');
-        const results = document.getElementById('production-results');
-        let pendingRequest = null;
-        let quantityTimer = 0;
-
-        document.getElementById('load-button-row').hidden = true;
-
-        // A product with a single variant (e.g. "Standard") needs no extra click.
+        // When a product has exactly one variant, pick it so the ingredients load straight away.
         function selectOnlyVariant() {
+            if (variant.value) return;
             const visible = Array.from(variant.options).filter((option, index) => index > 0 && !option.hidden);
-            if (variant.value === '' && visible.length === 1) {
-                variant.value = visible[0].value;
-            }
+            if (visible.length === 1) variant.value = visible[0].value;
         }
 
-        function selectionIsComplete() {
-            const amount = Number(quantity.value);
-            return category.value !== '' && recipe.value !== '' && variant.value !== ''
-                && quantity.value !== '' && Number.isInteger(amount) && amount >= 1;
+        function clearResults() {
+            confirmButton.disabled = true;
+            ingredientPreview.replaceChildren();
+            noticeArea.replaceChildren();
         }
 
-        async function loadIngredients() {
+        // Loads the ingredients for the current selection in place (same page, same server logic),
+        // so the form keeps focus. Falls back to a normal submit if the request fails.
+        function reloadWhenComplete() {
+            clearResults();
+            if (!(category.value && recipe.value && variant.value)) return;
+            if (!batchQuantity.value) batchQuantity.value = '1';
+            if (!selectionForm.checkValidity()) return;
+
+            const url = 'prodform.php?' + new URLSearchParams(new FormData(selectionForm)).toString();
             if (pendingRequest) pendingRequest.abort();
-            if (!selectionIsComplete()) {
-                results.innerHTML = '';
-                history.replaceState(null, '', 'prodform.php');
-                return;
-            }
+            pendingRequest = new AbortController();
 
-            const url = 'prodform.php?' + new URLSearchParams(new FormData(form)).toString();
-            const request = new AbortController();
-            pendingRequest = request;
-            results.setAttribute('aria-busy', 'true');
-            results.style.opacity = '0.6';
-            try {
-                const response = await fetch(url, {signal: request.signal, headers: {'Accept': 'text/html'}});
-                if (!response.ok) throw new Error('HTTP ' + response.status);
-                const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-                const fresh = page.getElementById('production-results');
-                if (!fresh) throw new Error('No results in the response');
-                results.innerHTML = fresh.innerHTML;
-                history.replaceState(null, '', url); // A refresh or a shared link shows the same selection.
-            } catch (error) {
-                if (error.name === 'AbortError') return; // A newer selection replaced this request.
-                results.innerHTML = '<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-octagon me-2"></i>'
-                    + 'The ingredients could not be loaded. Please try again.</div>';
-            } finally {
-                if (pendingRequest === request) { // Only the latest request clears the busy state.
-                    pendingRequest = null;
-                    results.removeAttribute('aria-busy');
-                    results.style.opacity = '';
-                }
-            }
-        }
+            fetch(url, { signal: pendingRequest.signal, credentials: 'same-origin' })
+                .then((response) => {
+                    if (!response.ok || response.redirected) throw new Error('Request failed');
+                    return response.text();
+                })
+                .then((html) => {
+                    const page = new DOMParser().parseFromString(html, 'text/html');
+                    const newPreview = page.getElementById('ingredient-preview');
+                    const newNotice = page.getElementById('production-notice');
+                    const newConfirmForm = page.getElementById('confirm-form');
+                    if (!newPreview || !newNotice || !newConfirmForm) throw new Error('Unexpected response');
 
-        function selectionChanged() {
-            selectOnlyVariant();
-            if (variant.value !== '' && quantity.value === '') quantity.value = '1';
-            loadIngredients();
+                    ingredientPreview.replaceChildren(...Array.from(newPreview.childNodes));
+                    noticeArea.replaceChildren(...Array.from(newNotice.childNodes));
+                    newConfirmForm.querySelectorAll('input[type="hidden"]').forEach((input) => {
+                        const target = confirmForm.querySelector('input[name="' + input.name + '"]');
+                        if (target) target.value = input.value;
+                    });
+                    confirmButton.disabled = page.getElementById('confirm-production').disabled;
+                    history.replaceState(null, '', url);
+                })
+                .catch((error) => {
+                    if (error.name !== 'AbortError') selectionForm.submit();
+                });
         }
 
         category.addEventListener('change', () => {
             filterOptions(recipe, 'category', category.value);
             filterOptions(variant, 'recipe', recipe.value);
-            selectionChanged();
+            selectOnlyVariant();
+            reloadWhenComplete();
         });
         recipe.addEventListener('change', () => {
             filterOptions(variant, 'recipe', recipe.value);
-            selectionChanged();
+            selectOnlyVariant();
+            reloadWhenComplete();
         });
-        variant.addEventListener('change', selectionChanged);
-        quantity.addEventListener('input', () => {
-            window.clearTimeout(quantityTimer);
-            quantityTimer = window.setTimeout(loadIngredients, 300);
+        variant.addEventListener('change', reloadWhenComplete);
+        batchQuantity.addEventListener('input', () => {
+            clearResults();
+            clearTimeout(inputTimer);
+            if (batchQuantity.value) inputTimer = setTimeout(reloadWhenComplete, 350);
         });
-        form.addEventListener('submit', (event) => {
-            event.preventDefault(); // Enter in the quantity box loads live too.
-            window.clearTimeout(quantityTimer);
-            loadIngredients();
+        batchQuantity.addEventListener('change', () => {
+            clearTimeout(inputTimer);
+            reloadWhenComplete();
         });
-
         filterOptions(recipe, 'category', category.value);
         filterOptions(variant, 'recipe', recipe.value);
     </script>

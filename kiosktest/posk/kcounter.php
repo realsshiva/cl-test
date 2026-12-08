@@ -1,6 +1,5 @@
 <?php
 require_once __DIR__ . '/../../invtest/db.php';
-require_once __DIR__ . '/../../invtest/cake_options.php';
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
@@ -61,41 +60,6 @@ function kioskCounterRecalculate(mysqli $conn, int $orderId): void
     $masterUpdate->close();
 }
 
-// Adds a paid kiosk custom cake to the production queue, the same two rows the staff Cake Builder
-// (invtest/cakebuilder.php) saves: a Pending batch in m3-production_batch and its design in
-// m3.1-custom_cake_design. Runs inside the caller's transaction. Returns the new batch id.
-function kioskCounterSendToProduction(mysqli $conn, array $custom): int
-{
-    $variantId = (string) $custom['recvar-Id'];
-    $batchName = (string) $custom['kcc-BatchName'];
-    $quantity = (int) $custom['kci-Quantity'];
-    $status = 'Pending';
-    $insert = $conn->prepare('INSERT INTO `m3-production_batch` (`recvar-Id`, `prodbatch-Name`, `prodbatch-Qty`, `prodbatch-Status`) VALUES (?, ?, ?, ?)');
-    $insert->bind_param('ssis', $variantId, $batchName, $quantity, $status);
-    $insert->execute();
-    $batchId = (int) $conn->insert_id;
-    $insert->close();
-
-    $baseColor = (string) $custom['kcc-BaseColor'];
-    $accentColor = (string) $custom['kcc-AccentColor'];
-    $toppings = (string) $custom['kcc-Toppings'];
-    $message = (string) $custom['kcc-Message'];
-    $customer = $custom['kcc-CustomerName'] !== null ? (string) $custom['kcc-CustomerName'] : null;
-    $pickup = $custom['kcc-PickupDate'] !== null ? (string) $custom['kcc-PickupDate'] : null;
-    $notes = $custom['kcc-Notes'] !== null ? (string) $custom['kcc-Notes'] : null;
-    $design = $custom['kcc-Design'] !== null ? (string) $custom['kcc-Design'] : null;
-    $designInsert = $conn->prepare(
-        'INSERT INTO `m3.1-custom_cake_design`
-         (`prodbatch-Id`, `ccd-BaseColor`, `ccd-AccentColor`, `ccd-Toppings`, `ccd-Message`, `ccd-CustomerName`, `ccd-PickupDate`, `ccd-Notes`, `ccd-Design`)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    );
-    $designInsert->bind_param('issssssss', $batchId, $baseColor, $accentColor, $toppings, $message, $customer, $pickup, $notes, $design);
-    $designInsert->execute();
-    $designInsert->close();
-
-    return $batchId;
-}
-
 if (!isset($_SESSION['kiosk_counter_csrf'])) {
     $_SESSION['kiosk_counter_csrf'] = bin2hex(random_bytes(32));
 }
@@ -146,12 +110,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $order = kioskCounterLockPendingOrder($conn, $orderId);
 
             $itemStatement = $conn->prepare(
-                'SELECT i.`kci-ItemId`, i.`kci-Quantity`, i.`kci-UnitPrice`,
-                        c.`kcc-Id`, c.`recvar-Id`, c.`kcc-BatchName`, c.`kcc-BaseColor`, c.`kcc-AccentColor`,
-                        c.`kcc-Toppings`, c.`kcc-Message`, c.`kcc-CustomerName`, c.`kcc-PickupDate`,
-                        c.`kcc-Notes`, c.`kcc-Design`, c.`kcc-PriceConfirmed`, c.`prodbatch-Id`
+                'SELECT i.`kci-ItemId`, i.`kci-Quantity`, i.`kci-UnitPrice`
                  FROM `m14.2-kioskcart_item` i
-                 LEFT JOIN `m14.4-kioskcart_customcake` c ON c.`kci-ItemId` = i.`kci-ItemId`
                  WHERE i.`kcm-OrderId` = ?
                  ORDER BY i.`kci-ItemId`
                  FOR UPDATE'
@@ -166,9 +126,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 
             $amountDueCents = 0;
             foreach ($payItems as $payItem) {
-                if ($payItem['kcc-Id'] !== null && (int) $payItem['kcc-PriceConfirmed'] !== 1) {
-                    throw new InvalidArgumentException('Set the price of every custom cake before payment.');
-                }
                 $amountDueCents += (int) round((float) $payItem['kci-UnitPrice'] * 100) * (int) $payItem['kci-Quantity'];
             }
             if ($amountDueCents <= 0) {
@@ -225,23 +182,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $transactionStatement->execute();
             $transactionStatement->close();
 
-            // Paid custom cakes go to the production queue, saved exactly like the staff Cake Builder saves them.
-            $sentToProduction = 0;
-            foreach ($payItems as $payItem) {
-                if ($payItem['kcc-Id'] === null || $payItem['prodbatch-Id'] !== null) {
-                    continue;
-                }
-                $batchId = kioskCounterSendToProduction($conn, $payItem);
-                $linkStatement = $conn->prepare(
-                    'UPDATE `m14.4-kioskcart_customcake` SET `prodbatch-Id` = ? WHERE `kcc-Id` = ?'
-                );
-                $customId = (int) $payItem['kcc-Id'];
-                $linkStatement->bind_param('ii', $batchId, $customId);
-                $linkStatement->execute();
-                $linkStatement->close();
-                $sentToProduction++;
-            }
-
             $orderUpdate = $conn->prepare(
                 "UPDATE `m14-kioskcart_master`
                  SET `kcm-OrderStatus` = 'Paid', `kcm-OrderAmountDue` = ?, `kcm-OrderDate` = `kcm-OrderDate`
@@ -258,64 +198,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             if ($paymentMode === 'Cash') {
                 $success .= ' Change: ₱' . number_format($changeCents / 100, 2) . '.';
             }
-            if ($sentToProduction > 0) {
-                $success .= ' ' . $sentToProduction . ' custom cake' . ($sentToProduction > 1 ? 's were' : ' was') . ' sent to the production queue.';
-            }
             $_SESSION['kiosk_counter_success'] = $success;
             $orderId = 0; // Back to the list: the order is no longer pending.
-        } elseif ($action === 'set_price') {
-            // ---------- Staff set the price of a custom cake ----------
-            $itemId = filter_var($_POST['item_id'] ?? null, FILTER_VALIDATE_INT);
-            $priceInput = trim((string) ($_POST['unit_price'] ?? ''));
-            if ($itemId === false || $itemId < 1) {
-                throw new InvalidArgumentException('Select a custom cake to price.');
-            }
-            if (!preg_match('/^\d{1,8}(?:\.\d{1,2})?$/', $priceInput) || (float) $priceInput <= 0) {
-                throw new InvalidArgumentException('Enter a price greater than ₱0.00 (for example 1250 or 1250.50).');
-            }
-
-            $conn->begin_transaction();
-            $transactionStarted = true;
-            kioskCounterLockPendingOrder($conn, $orderId);
-
-            $customStatement = $conn->prepare(
-                'SELECT i.`kci-Quantity`, c.`kcc-Id`
-                 FROM `m14.2-kioskcart_item` i
-                 INNER JOIN `m14.4-kioskcart_customcake` c ON c.`kci-ItemId` = i.`kci-ItemId`
-                 WHERE i.`kci-ItemId` = ? AND i.`kcm-OrderId` = ? AND c.`prodbatch-Id` IS NULL
-                 FOR UPDATE'
-            );
-            $customStatement->bind_param('ii', $itemId, $orderId);
-            $customStatement->execute();
-            $customItem = $customStatement->get_result()->fetch_assoc();
-            $customStatement->close();
-            if (!$customItem) {
-                throw new InvalidArgumentException('That custom cake is not part of this order.');
-            }
-
-            $unitPriceCents = (int) round((float) $priceInput * 100);
-            $unitPrice = kioskCounterCentsToDecimal($unitPriceCents);
-            $lineTotal = kioskCounterCentsToDecimal($unitPriceCents * (int) $customItem['kci-Quantity']);
-            $priceUpdate = $conn->prepare(
-                'UPDATE `m14.2-kioskcart_item`
-                 SET `kci-UnitPrice` = ?, `kci-LineTotal` = ?
-                 WHERE `kci-ItemId` = ? AND `kcm-OrderId` = ?'
-            );
-            $priceUpdate->bind_param('ssii', $unitPrice, $lineTotal, $itemId, $orderId);
-            $priceUpdate->execute();
-            $priceUpdate->close();
-
-            $confirmStatement = $conn->prepare(
-                'UPDATE `m14.4-kioskcart_customcake` SET `kcc-PriceConfirmed` = 1 WHERE `kcc-Id` = ?'
-            );
-            $customId = (int) $customItem['kcc-Id'];
-            $confirmStatement->bind_param('i', $customId);
-            $confirmStatement->execute();
-            $confirmStatement->close();
-
-            kioskCounterRecalculate($conn, $orderId);
-            $conn->commit();
-            $transactionStarted = false;
         } else {
             // ---------- Change the quantity of an item ----------
             $itemId = filter_var($_POST['item_id'] ?? null, FILTER_VALIDATE_INT);
@@ -330,9 +214,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             kioskCounterLockPendingOrder($conn, $orderId);
 
             $itemStatement = $conn->prepare(
-                'SELECT i.`kci-UnitPrice`, c.`kcc-Id`
+                'SELECT i.`kci-UnitPrice`
                  FROM `m14.2-kioskcart_item` i
-                 LEFT JOIN `m14.4-kioskcart_customcake` c ON c.`kci-ItemId` = i.`kci-ItemId`
                  WHERE i.`kci-ItemId` = ? AND i.`kcm-OrderId` = ?
                  FOR UPDATE'
             );
@@ -342,9 +225,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
             $itemStatement->close();
             if (!$item) {
                 throw new InvalidArgumentException('The selected item is not part of this order.');
-            }
-            if ($item['kcc-Id'] !== null && $quantity > CAKE_MAX_QUANTITY) {
-                throw new InvalidArgumentException('A custom cake can be ordered up to ' . CAKE_MAX_QUANTITY . ' at a time.');
             }
 
             $unitPriceCents = (int) round((float) $item['kci-UnitPrice'] * 100);
@@ -413,10 +293,9 @@ try {
         "SELECT m.`kcm-OrderId`, m.`kcm-OrderTicketNo`, m.`kcm-OrderDate`,
                 m.`kcm-OrderAmountDue`, m.`kcm-OrderStatus`,
                 COALESCE(SUM(i.`kci-Quantity`), 0) AS `item_count`,
-                COALESCE(SUM(c.`kcc-Id` IS NOT NULL AND c.`kcc-PriceConfirmed` = 0), 0) AS `unpriced_count`
+                0 AS `unpriced_count`
          FROM `m14-kioskcart_master` m
          LEFT JOIN `m14.2-kioskcart_item` i ON i.`kcm-OrderId` = m.`kcm-OrderId`
-         LEFT JOIN `m14.4-kioskcart_customcake` c ON c.`kci-ItemId` = i.`kci-ItemId`
          WHERE m.`kcm-OrderStatus` = 'Payment Pending'
          GROUP BY m.`kcm-OrderId`, m.`kcm-OrderTicketNo`, m.`kcm-OrderDate`,
                   m.`kcm-OrderAmountDue`, m.`kcm-OrderStatus`
@@ -442,11 +321,8 @@ try {
         if ($selectedOrder) {
             $itemStatement = $conn->prepare(
                 'SELECT i.`kci-ItemId`, i.`kci-ProductName`, i.`kci-Quantity`,
-                        i.`kci-UnitPrice`, i.`kci-LineTotal`,
-                        c.`kcc-Id`, c.`kcc-BaseColor`, c.`kcc-AccentColor`, c.`kcc-Toppings`, c.`kcc-Message`,
-                        c.`kcc-CustomerName`, c.`kcc-PickupDate`, c.`kcc-Notes`, c.`kcc-PriceConfirmed`
+                        i.`kci-UnitPrice`, i.`kci-LineTotal`
                  FROM `m14.2-kioskcart_item` i
-                 LEFT JOIN `m14.4-kioskcart_customcake` c ON c.`kci-ItemId` = i.`kci-ItemId`
                  WHERE i.`kcm-OrderId` = ?
                  ORDER BY i.`kci-ItemId`'
             );
@@ -468,9 +344,6 @@ $csrfToken = (string) $_SESSION['kiosk_counter_csrf'];
 $counterTotalCents = 0;
 $counterUnpriced = 0;
 foreach ($counterItems as $item) {
-    if ($item['kcc-Id'] !== null && (int) $item['kcc-PriceConfirmed'] !== 1) {
-        $counterUnpriced++;
-    }
     $counterTotalCents += (int) round((float) $item['kci-UnitPrice'] * 100) * (int) $item['kci-Quantity'];
 }
 ?>
@@ -597,8 +470,8 @@ foreach ($counterItems as $item) {
                             ?>
                             <article class="kiosk-counter-item">
                                 <div class="kiosk-counter-item__top">
-                                    <?php $isCustom = $item['kcc-Id'] !== null; $isPriced = !$isCustom || (int) $item['kcc-PriceConfirmed'] === 1; ?>
-                                    <span><?= kioskCounterEscape((string) $item['kci-ProductName']) ?><?php if ($isCustom && !$isPriced): ?> <span class="kiosk-counter-tag">Needs price</span><?php endif; ?></span>
+                                    <?php $isPriced = true; ?>
+                                    <span><?= kioskCounterEscape((string) $item['kci-ProductName']) ?></span>
                                     <div class="kiosk-counter-quantity" aria-label="Quantity">
                                         <form method="post" action="kcounter.php">
                                             <input type="hidden" name="csrf_token" value="<?= kioskCounterEscape($csrfToken) ?>">
@@ -613,41 +486,10 @@ foreach ($counterItems as $item) {
                                             <input type="hidden" name="order_id" value="<?= (int) $selectedOrder['kcm-OrderId'] ?>">
                                             <input type="hidden" name="item_id" value="<?= (int) $item['kci-ItemId'] ?>">
                                             <input type="hidden" name="quantity" value="<?= $itemQuantity + 1 ?>">
-                                            <button type="submit" aria-label="Increase quantity" <?= $itemQuantity >= ($isCustom ? CAKE_MAX_QUANTITY : 999999) ? 'disabled' : '' ?>>+</button>
+                                            <button type="submit" aria-label="Increase quantity" <?= $itemQuantity >= 999999 ? 'disabled' : '' ?>>+</button>
                                         </form>
                                     </div>
                                 </div>
-                                <?php if ($isCustom): ?>
-                                    <?php
-                                    $customToppings = array_map(
-                                        static fn($topping) => is_array($topping) ? (string) $topping[0] : (string) $topping,
-                                        array_values(cakeToppingLabels((string) $item['kcc-Toppings']))
-                                    );
-                                    ?>
-                                    <dl class="kiosk-custom-details">
-                                        <dt>Colors</dt>
-                                        <dd>
-                                            <span class="kiosk-color-dot" style="background: <?= kioskCounterEscape((string) $item['kcc-BaseColor']) ?>"></span><?= kioskCounterEscape(cakeColorName((string) $item['kcc-BaseColor'])) ?>,
-                                            <span class="kiosk-color-dot" style="background: <?= kioskCounterEscape((string) $item['kcc-AccentColor']) ?>"></span><?= kioskCounterEscape(cakeColorName((string) $item['kcc-AccentColor'], true)) ?>
-                                        </dd>
-                                        <dt>Toppings</dt><dd><?= $customToppings !== [] ? kioskCounterEscape(implode(', ', $customToppings)) : 'None' ?></dd>
-                                        <dt>Message</dt><dd><?= (string) $item['kcc-Message'] !== '' ? '"' . kioskCounterEscape((string) $item['kcc-Message']) . '"' : 'None' ?></dd>
-                                        <?php if ($item['kcc-CustomerName'] !== null): ?><dt>Name</dt><dd><?= kioskCounterEscape((string) $item['kcc-CustomerName']) ?></dd><?php endif; ?>
-                                        <?php if ($item['kcc-PickupDate'] !== null): ?><dt>Pickup</dt><dd><?= kioskCounterEscape(date('M j, Y', strtotime((string) $item['kcc-PickupDate']))) ?></dd><?php endif; ?>
-                                        <?php if ($item['kcc-Notes'] !== null): ?><dt>Notes</dt><dd><?= nl2br(kioskCounterEscape((string) $item['kcc-Notes'])) ?></dd><?php endif; ?>
-                                    </dl>
-                                    <form class="kiosk-price-form" method="post" action="kcounter.php">
-                                        <input type="hidden" name="csrf_token" value="<?= kioskCounterEscape($csrfToken) ?>">
-                                        <input type="hidden" name="action" value="set_price">
-                                        <input type="hidden" name="order_id" value="<?= (int) $selectedOrder['kcm-OrderId'] ?>">
-                                        <input type="hidden" name="item_id" value="<?= (int) $item['kci-ItemId'] ?>">
-                                        <label for="price-<?= (int) $item['kci-ItemId'] ?>">Price per cake ₱</label>
-                                        <input id="price-<?= (int) $item['kci-ItemId'] ?>" name="unit_price" type="text" inputmode="decimal" autocomplete="off"
-                                               pattern="\d{1,8}(\.\d{1,2})?" required placeholder="0.00"
-                                               value="<?= $isPriced ? kioskCounterEscape(number_format($unitPriceCents / 100, 2, '.', '')) : '' ?>">
-                                        <button type="submit"><?= $isPriced ? 'Update price' : 'Set price' ?></button>
-                                    </form>
-                                <?php endif; ?>
                                 <div class="kiosk-counter-item__prices">
                                     <p>Base Price: <?= $isPriced ? '₱' . number_format($unitPriceCents / 100, 2) : 'Not set yet' ?></p>
                                     <p>Line Total: <?= $isPriced ? '₱' . number_format($lineTotalCents / 100, 2) : '-' ?></p>
