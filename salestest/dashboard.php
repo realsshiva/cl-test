@@ -1,5 +1,8 @@
 <?php
+require_once __DIR__ . '/../invtest/auth.php';
+invtestRequireStaff();
 require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/kiosk_sales.php';
 
 function e($value): string
 {
@@ -11,23 +14,46 @@ function dashboardMoney($amount): string
 	return '₱' . number_format((float)$amount, 2);
 }
 
+// Short money for chart axes: ₱950, ₱1.2K, ₱3.4M.
+function dashboardCompactMoney(float $amount): string
+{
+	if ($amount >= 1000000) {
+		return '₱' . rtrim(rtrim(number_format($amount / 1000000, 1), '0'), '.') . 'M';
+	}
+	if ($amount >= 1000) {
+		return '₱' . rtrim(rtrim(number_format($amount / 1000, 1), '0'), '.') . 'K';
+	}
+	return '₱' . number_format($amount, 0);
+}
+
 function dashboardUrl(array $parameters): string
 {
 	return 'dashboard.php?' . http_build_query($parameters);
 }
 
+// Completed orders and net revenue across every channel that records sales:
+// PoS-Retail (m11.1-transaction_master) and PoS-Kiosk (paid kiosk orders, see kiosk_sales.php).
 function dashboardSalesMetrics(mysqli $conn, string $startDateTime, string $endDateTime): array
 {
 	$query = $conn->prepare(
 		'SELECT COUNT(*) AS `orders`,
-		        COALESCE(SUM(`tm-AmountDue`), 0) AS `netRevenue`
-		 FROM `m11.1-transaction_master`
-		 WHERE `tm-TransactionDate` >= ?
-		   AND `tm-TransactionDate` < ?
-		   AND `tm-Status` = ?'
+		        COALESCE(SUM(`amount`), 0) AS `netRevenue`
+		 FROM (
+		     SELECT `tm-AmountDue` AS `amount`
+		     FROM `m11.1-transaction_master2`
+		     WHERE `tm-TransactionDate` >= ? AND `tm-TransactionDate` < ? AND `tm-Status` = ?
+		     UNION ALL
+		     SELECT `ktm-AmountDue`
+		     FROM ' . KIOSK_SALES_SQL . ' AS `kiosk`
+		     WHERE `ktm-TransactionDate` >= ? AND `ktm-TransactionDate` < ?
+		 ) AS `sales`'
 	);
 	$completedStatus = 'Completed';
-	$query->bind_param('sss', $startDateTime, $endDateTime, $completedStatus);
+	$query->bind_param(
+		'sssss',
+		$startDateTime, $endDateTime, $completedStatus,
+		$startDateTime, $endDateTime
+	);
 	$query->execute();
 	$metrics = $query->get_result()->fetch_assoc();
 	$query->close();
@@ -136,12 +162,14 @@ $trendStartDateTime = $trendStart->format('Y-m-d 00:00:00');
 $trendEndDateTime = $trendEnd->format('Y-m-d 00:00:00');
 $trendBuckets = [];
 $trendChannels = [
-	'PoS-Retail' => ['color' => '#2471a3'],
-	'PoS-Kiosk' => ['color' => '#29885f'],
-	'PoS-B2B' => ['color' => '#d18b21'],
+	'PoS-Retail' => ['color' => 'var(--cl-series-1)'],
+	'PoS-Kiosk' => ['color' => 'var(--cl-series-2)'],
 ];
-$shareTotals = ['PoS-Retail' => 0.0, 'PoS-Kiosk' => 0.0, 'PoS-B2B' => 0.0];
+$shareTotals = ['PoS-Retail' => 0.0, 'PoS-Kiosk' => 0.0];
+$kioskTrendBuckets = [];
 $topItems = [];
+$topKioskItems = [];
+$kioskQueue = 0;
 $recentTransactions = [];
 $todayMetrics = ['orders' => 0, 'netRevenue' => 0.0];
 $weekMetrics = ['orders' => 0, 'netRevenue' => 0.0];
@@ -155,7 +183,7 @@ if ($loadError === '') {
 
 		$shareQuery = $conn->prepare(
 			'SELECT COALESCE(SUM(`tm-AmountDue`), 0) AS `netRevenue`
-			 FROM `m11.1-transaction_master`
+			 FROM `m11.1-transaction_master2`
 			 WHERE `tm-TransactionDate` >= ?
 			   AND `tm-TransactionDate` < ?
 			   AND `tm-Status` = ?'
@@ -170,13 +198,45 @@ if ($loadError === '') {
 		}
 		$shareTotals['PoS-Retail'] = (float)$shareResult['netRevenue'];
 
+		$kioskShareQuery = $conn->prepare(
+			'SELECT COALESCE(SUM(`ktm-AmountDue`), 0) AS `netRevenue`
+			 FROM ' . KIOSK_SALES_SQL . ' AS `kiosk`
+			 WHERE `ktm-TransactionDate` >= ?
+			   AND `ktm-TransactionDate` < ?'
+		);
+		$kioskShareQuery->bind_param('ss', $shareStartDateTime, $shareEndDateTime);
+		$kioskShareQuery->execute();
+		$kioskShareResult = $kioskShareQuery->get_result()->fetch_assoc();
+		$kioskShareQuery->close();
+		if (!$kioskShareResult || !isset($kioskShareResult['netRevenue'])) {
+			throw new RuntimeException('The database did not return kiosk revenue share totals.');
+		}
+		$shareTotals['PoS-Kiosk'] = (float)$kioskShareResult['netRevenue'];
+
+		$kioskTrendFormat = $trendMode === 'week' ? '%Y-%m-%d' : '%Y-%m-01';
+		$kioskTrendQuery = $conn->prepare(
+			'SELECT DATE_FORMAT(`ktm-TransactionDate`, ?) AS `bucket`,
+			        COALESCE(SUM(`ktm-AmountDue`), 0) AS `netRevenue`
+			 FROM ' . KIOSK_SALES_SQL . ' AS `kiosk`
+			 WHERE `ktm-TransactionDate` >= ?
+			   AND `ktm-TransactionDate` < ?
+			 GROUP BY `bucket`'
+		);
+		$kioskTrendQuery->bind_param('sss', $kioskTrendFormat, $trendStartDateTime, $trendEndDateTime);
+		$kioskTrendQuery->execute();
+		$kioskTrendResult = $kioskTrendQuery->get_result();
+		while ($row = $kioskTrendResult->fetch_assoc()) {
+			$kioskTrendBuckets[(string)$row['bucket']] = (float)$row['netRevenue'];
+		}
+		$kioskTrendQuery->close();
+
 		$bucketExpression = $trendMode === 'week'
 			? 'DATE_FORMAT(`tm-TransactionDate`, \'%Y-%m-%d\')'
 			: 'DATE_FORMAT(`tm-TransactionDate`, \'%Y-%m-01\')';
 		$trendQuery = $conn->prepare(
 			'SELECT ' . $bucketExpression . ' AS `bucket`,
 			        COALESCE(SUM(`tm-AmountDue`), 0) AS `netRevenue`
-			 FROM `m11.1-transaction_master`
+			 FROM `m11.1-transaction_master2`
 			 WHERE `tm-TransactionDate` >= ?
 			   AND `tm-TransactionDate` < ?
 			   AND `tm-Status` = ?
@@ -200,8 +260,7 @@ if ($loadError === '') {
 					'fullLabel' => $bucketDate->format('l, M j'),
 					'values' => [
 						'PoS-Retail' => $trendBuckets[$bucketKey] ?? 0.0,
-						'PoS-Kiosk' => 0.0,
-						'PoS-B2B' => 0.0,
+						'PoS-Kiosk' => $kioskTrendBuckets[$bucketKey] ?? 0.0,
 					],
 				];
 			}
@@ -213,8 +272,7 @@ if ($loadError === '') {
 					'fullLabel' => $bucketDate->format('F Y'),
 					'values' => [
 						'PoS-Retail' => $trendBuckets[$bucketKey] ?? 0.0,
-						'PoS-Kiosk' => 0.0,
-						'PoS-B2B' => 0.0,
+						'PoS-Kiosk' => $kioskTrendBuckets[$bucketKey] ?? 0.0,
 					],
 				];
 			}
@@ -222,8 +280,8 @@ if ($loadError === '') {
 
 		$topItemsQuery = $conn->prepare(
 			'SELECT oi.`oi-ProductName`, SUM(oi.`oi-Quantity`) AS `quantitySold`
-			 FROM `m11.2-order_items` oi
-			 JOIN `m11.1-transaction_master` tm
+			 FROM `m11.2-order_items2` oi
+			 JOIN `m11.1-transaction_master2` tm
 			   ON tm.`tm-TransactionId` = oi.`tm-TransactionId`
 			 WHERE tm.`tm-TransactionDate` >= ?
 			   AND tm.`tm-TransactionDate` < ?
@@ -243,12 +301,52 @@ if ($loadError === '') {
 		}
 		$topItemsQuery->close();
 
-		$recentQuery = $conn->query(
-			'SELECT `tm-InvoiceNo`, `tm-TransactionDate`, `tm-AmountDue`,
-			        `tm-Status`, `tm-PaymentMode`
-			 FROM `m11.1-transaction_master`
-			 ORDER BY `tm-TransactionDate` DESC, `tm-TransactionId` DESC
+		$topKioskItemsQuery = $conn->prepare(
+			'SELECT i.`productName` AS `kci-ProductName`, SUM(i.`quantity`) AS `quantitySold`
+			 FROM ' . KIOSK_SALE_ITEMS_SQL . ' AS i
+			 JOIN ' . KIOSK_SALES_SQL . ' AS t
+			   ON t.`kcm-OrderId` = i.`kcm-OrderId`
+			 WHERE t.`ktm-TransactionDate` >= ?
+			   AND t.`ktm-TransactionDate` < ?
+			 GROUP BY i.`productName`
+			 HAVING SUM(i.`quantity`) > 0
+			 ORDER BY `quantitySold` DESC, i.`productName` ASC
 			 LIMIT 5'
+		);
+		$topKioskItemsQuery->bind_param('ss', $shareStartDateTime, $shareEndDateTime);
+		$topKioskItemsQuery->execute();
+		$topKioskItemsResult = $topKioskItemsQuery->get_result();
+		while ($item = $topKioskItemsResult->fetch_assoc()) {
+			$topKioskItems[] = [
+				'name' => (string)$item['kci-ProductName'],
+				'quantity' => (int)$item['quantitySold'],
+			];
+		}
+		$topKioskItemsQuery->close();
+
+		// Kiosk orders placed at the kiosk and still waiting for payment at the counter.
+		$kioskQueueResult = $conn->query(
+			"SELECT COUNT(*) AS `pending`
+			 FROM `m14-kioskcart_master`
+			 WHERE `kcm-OrderStatus` = 'Payment Pending'"
+		);
+		$kioskQueue = (int)$kioskQueueResult->fetch_assoc()['pending'];
+		$kioskQueueResult->free();
+
+		// Latest five across PoS-Retail and PoS-Kiosk.
+		$recentQuery = $conn->query(
+			"SELECT `channel`, `tm-InvoiceNo`, `tm-TransactionDate`, `tm-AmountDue`, `tm-Status`, `tm-PaymentMode`
+			 FROM (
+			     SELECT 'PoS-Retail' AS `channel`, `tm-TransactionId` AS `id`, `tm-InvoiceNo`, `tm-TransactionDate`,
+			            `tm-AmountDue`, `tm-Status`, `tm-PaymentMode`
+			     FROM `m11.1-transaction_master2`
+			     UNION ALL
+			     SELECT 'PoS-Kiosk', `ktm-TransactionId`, `ktm-InvoiceNo`, `ktm-TransactionDate`,
+			            `ktm-AmountDue`, `ktm-Status`, `ktm-PaymentMode`
+			     FROM `m14.3-kiosktransaction_master`
+			 ) AS `feed`
+			 ORDER BY `tm-TransactionDate` DESC, `id` DESC
+			 LIMIT 5"
 		);
 		while ($transaction = $recentQuery->fetch_assoc()) {
 			$recentTransactions[] = $transaction;
@@ -271,22 +369,20 @@ foreach ($trendData as $bucket) {
 $averageOrders = $weekMetrics['orders'] / $averageDays;
 $shareRevenueTotal = array_sum($shareTotals);
 $sharePercentages = [];
-$shareCursor = 0.0;
-$shareSegments = [];
 foreach ($shareTotals as $channel => $amount) {
-	$percentage = $shareRevenueTotal > 0 ? ($amount / $shareRevenueTotal) * 100 : 0.0;
-	$sharePercentages[$channel] = $percentage;
-	$nextCursor = $shareCursor + $percentage;
-	$channelColor = $trendChannels[$channel]['color'];
-	if ($shareRevenueTotal > 0) {
-		$shareSegments[] = $channelColor . ' ' . number_format($shareCursor, 3, '.', '') . '% ' .
-			number_format($nextCursor, 3, '.', '') . '%';
-	}
-	$shareCursor = $nextCursor;
+	$sharePercentages[$channel] = $shareRevenueTotal > 0 ? ($amount / $shareRevenueTotal) * 100 : 0.0;
 }
-$pieStyle = $shareRevenueTotal > 0
-	? 'conic-gradient(' . implode(', ', $shareSegments) . ')'
-	: 'conic-gradient(#e3e8ec 0% 100%)';
+// Round the chart's top to a tidy value so the gridlines read well.
+$trendScale = 0.0;
+if ($trendMax > 0) {
+	$magnitude = 10 ** floor(log10($trendMax));
+	foreach ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10] as $step) {
+		if ($step * $magnitude >= $trendMax) {
+			$trendScale = $step * $magnitude;
+			break;
+		}
+	}
+}
 
 $baseParams = [
 	'kpi' => $kpiPeriod,
@@ -307,339 +403,325 @@ $previousTrendDisabled = $trendAnchor <= $minimumTrendAnchor;
 $nextTrendDisabled = $trendAnchor >= $currentMonth;
 $sharePeriodLabel = $shareStart->format('F Y');
 $shareYearLabel = (string)$shareYear;
-$currentDateTimeAttribute = $currentDateTime->format(DateTimeInterface::ATOM);
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title>Sales Dashboard</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-	<link rel="stylesheet" href="/cl-test/invtest/nav.css?v=20261103">
-	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+	<title>Dashboard · CakeLab Sales</title>
+	<?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('sales'); ?>
 	<style>
-		/* Toggle buttons: the pressed one is filled (state is kept in aria-pressed by the page script). */
-		.btn-toggle[aria-pressed="true"] { color: #fff; background-color: var(--bs-primary); border-color: var(--bs-primary); }
+		.overview-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+		.overview-bar h2 { margin: 0; }
+		.dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(320px, .8fr); gap: 20px; margin-top: 20px; }
+		.cl-card-header .cl-row { gap: 8px; }
 
-		/* Sales trend bar chart */
-		.trend-chart { overflow-x: auto; padding-top: 4px; }
-		.trend-columns { display: grid; grid-template-columns: repeat(7, minmax(48px, 1fr)); align-items: end; gap: 8px; min-width: 500px; }
-		.trend-column { display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 7px; }
-		.trend-bars { display: flex; width: 100%; height: 154px; align-items: flex-end; justify-content: center; gap: 4px; padding: 0 3px; border-bottom: 1px solid var(--bs-border-color); }
-		.trend-bar { width: min(18px, 28%); min-height: 0; border-radius: 4px 4px 0 0; transition: height .2s ease; }
-		.trend-label { color: var(--bs-secondary-color); font-size: .75rem; white-space: nowrap; }
-		.legend-swatch { display: inline-block; width: 10px; height: 10px; flex-shrink: 0; border-radius: 2px; }
+		/* Sales trend: grouped columns on a recessive grid, one hover tooltip per column */
+		.trend-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; margin-top: 6px; }
+		.trend-axis { display: flex; flex-direction: column; justify-content: space-between; height: 190px; color: var(--cl-muted); font-size: .72rem; text-align: right; font-variant-numeric: tabular-nums; transform: translateY(-.45em); }
+		.trend-plot { position: relative; overflow-x: auto; }
+		.trend-grid { position: absolute; inset: 0 0 auto; height: 190px; display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
+		.trend-grid span { border-top: 1px solid var(--cl-grid); }
+		.trend-grid span:last-child { border-top-color: var(--cl-border-strong); }
+		.trend-columns { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(46px, 1fr); min-width: 420px; }
+		.trend-column { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; border-radius: 8px; outline: none; }
+		.trend-bars { display: flex; align-items: flex-end; justify-content: center; gap: 2px; width: 100%; height: 190px; }
+		.trend-bar { width: min(16px, 30%); border-radius: 4px 4px 0 0; }
+		.trend-bar[data-zero] { height: 0 !important; }
+		.trend-label { color: var(--cl-muted); font-size: .75rem; white-space: nowrap; }
+		.trend-column:hover .trend-bars, .trend-column:focus-visible .trend-bars { background: rgba(var(--cl-shadow-rgb), .04); border-radius: 6px 6px 0 0; }
+		.trend-tip { position: absolute; bottom: calc(100% - 20px); left: 50%; z-index: 5; display: none; min-width: 150px; padding: 8px 10px; border-radius: 10px; background: var(--cl-ink); color: #fff; font-size: .78rem; line-height: 1.45; transform: translateX(-50%); box-shadow: var(--cl-shadow); pointer-events: none; }
+		.trend-tip strong { display: block; margin-bottom: 2px; }
+		.trend-tip span { display: flex; align-items: center; justify-content: space-between; gap: 12px; white-space: nowrap; }
+		.trend-column:hover .trend-tip, .trend-column:focus-visible .trend-tip { display: block; }
+		.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; color: var(--cl-text-2); font-size: .82rem; }
+		.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+		.legend-swatch { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 3px; }
 
-		/* Revenue share pie */
-		.revenue-share-layout { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: center; gap: 18px; }
-		.share-pie { width: 180px; aspect-ratio: 1; border-radius: 50%; }
-		@media (max-width: 650px) {
-			.revenue-share-layout { grid-template-columns: 130px minmax(0, 1fr); gap: 12px; }
-			.share-pie { width: 130px; }
-		}
-		@media (max-width: 420px) {
-			.revenue-share-layout { grid-template-columns: 1fr; justify-items: center; }
-			.revenue-share-layout > :last-child { width: 100%; }
-		}
+		/* Revenue share: one tall segmented bar + the figures beside each name */
+		.share-bar { display: flex; gap: 2px; height: 28px; margin: 6px 0 18px; }
+		.share-part { display: flex; align-items: center; min-width: 0; padding-left: 8px; border-radius: 4px; color: #fff; font-size: .78rem; font-weight: 700; overflow: hidden; white-space: nowrap; }
+		.share-empty { flex: 1; border-radius: 4px; background: var(--cl-track); }
+		.share-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+		.share-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; }
+		.share-list .cl-money { color: var(--cl-ink); font-weight: 600; }
+		.share-percent { min-width: 52px; color: var(--cl-muted); text-align: right; }
+		.share-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--cl-border); }
+		.share-filters label { display: grid; gap: 4px; color: var(--cl-text-2); font-size: .8rem; font-weight: 600; }
+
+		/* Top items: a meter list (name, bar, figure) */
+		.meter-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+		.meter-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; }
+		.meter-rank { color: var(--cl-faint); font-size: .8rem; font-weight: 700; }
+		.meter-name { overflow: hidden; color: var(--cl-ink); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+		.meter-figure { color: var(--cl-text-2); font-size: .85rem; font-variant-numeric: tabular-nums; text-align: right; }
+		.meter-track { grid-column: 2 / -1; height: 8px; border-radius: 999px; background: var(--cl-track); overflow: hidden; }
+		.meter-fill { height: 100%; border-radius: 999px; background: var(--cl-accent); }
+
+		/* Recent feed */
+		.recent-list { margin: 0; padding: 0; list-style: none; }
+		.recent-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--cl-border); }
+		.recent-item:first-child { padding-top: 0; }
+		.recent-item:last-child { padding-bottom: 0; border-bottom: 0; }
+		.recent-invoice { overflow: hidden; color: var(--cl-ink); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+		.recent-amount { color: var(--cl-ink); font-weight: 700; }
+		.recent-meta { display: flex; flex-wrap: wrap; align-items: center; grid-column: 1 / -1; gap: 6px 10px; color: var(--cl-muted); font-size: .8rem; }
+		.channel-dot { display: inline-flex; align-items: center; gap: 6px; color: var(--cl-text-2); font-weight: 600; }
+
+		@media (max-width: 1100px) { .dashboard-grid { grid-template-columns: minmax(0, 1fr); } }
 	</style>
 </head>
-<body class="bg-body-tertiary">
+<body>
 	<?php include __DIR__ . '/snav.php'; ?>
+	<main class="cl-main">
+		<header class="cl-page-header">
+			<div>
+				<p class="cl-eyebrow">Sales dashboard</p>
+				<h1 class="cl-title">Hello, <?= e($_SESSION['invtest_user_name'] ?? 'there') ?></h1>
+				<p class="cl-subtitle">Completed sales across PoS-Retail and PoS-Kiosk.</p>
+			</div>
+		</header>
+		<?php if ($loadError !== ''): ?>
+			<p class="cl-alert cl-alert-danger" role="alert"><?= e($loadError) ?></p>
+		<?php endif; ?>
 
-	<main class="app-main">
-		<div class="container-fluid py-4 px-3 px-lg-4">
-			<header class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
-				<h1 class="page-title mb-0">Hello, Admin</h1>
-				<span class="text-body-secondary small">
-					<i class="bi bi-calendar3 me-1"></i><time id="dashboard-clock" datetime="<?= e($currentDateTimeAttribute) ?>"><?= e($currentDateTime->format('l, F j, Y g:i:s A')) ?></time>
-				</span>
-			</header>
-			<?php if ($loadError !== ''): ?>
-				<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-octagon me-2"></i><?= e($loadError) ?></div>
-			<?php endif; ?>
+		<div class="overview-bar">
+			<h2>Overview</h2>
+			<nav class="cl-tabs" aria-label="Overview time range">
+				<a href="<?= e(dashboardUrl(array_merge($baseParams, ['kpi' => 'today']))) ?>" <?= $kpiPeriod === 'today' ? 'aria-current="page"' : '' ?>>Today</a>
+				<a href="<?= e(dashboardUrl(array_merge($baseParams, ['kpi' => 'week']))) ?>" <?= $kpiPeriod === 'week' ? 'aria-current="page"' : '' ?>>This week</a>
+			</nav>
+		</div>
+		<section class="cl-grid cl-grid-4" aria-label="Sales overview">
+			<article class="cl-kpi">
+				<h3 class="cl-kpi-label">Net revenue</h3>
+				<p class="cl-kpi-value"><?= $loadError === '' ? e(dashboardMoney($kpiMetrics['netRevenue'])) : '—' ?></p>
+				<p class="cl-kpi-note"><?= $kpiPeriod === 'week' ? 'Completed orders this week to date' : 'Completed orders today' ?></p>
+				<span class="cl-kpi-icon"><?= clIcon('chart') ?></span>
+			</article>
+			<article class="cl-kpi">
+				<h3 class="cl-kpi-label">Completed orders</h3>
+				<p class="cl-kpi-value"><?= $loadError === '' ? e($kpiMetrics['orders']) : '—' ?></p>
+				<p class="cl-kpi-note"><?= $kpiPeriod === 'week' ? 'This week to date' : 'Today' ?></p>
+				<span class="cl-kpi-icon"><?= clIcon('receipt') ?></span>
+			</article>
+			<article class="cl-kpi">
+				<h3 class="cl-kpi-label">Average orders</h3>
+				<p class="cl-kpi-value"><?= $loadError === '' ? e(number_format($averageOrders, 1)) : '—' ?></p>
+				<p class="cl-kpi-note">Per elapsed day this week</p>
+				<span class="cl-kpi-icon"><?= clIcon('history') ?></span>
+			</article>
+			<article class="cl-kpi<?= $kioskQueue > 0 ? ' cl-kpi-warning' : '' ?>">
+				<h3 class="cl-kpi-label">Kiosk queue</h3>
+				<p class="cl-kpi-value"><?= $loadError === '' ? e($kioskQueue) : '—' ?></p>
+				<p class="cl-kpi-note">Kiosk orders waiting for payment</p>
+				<span class="cl-kpi-icon"><?= clIcon('store') ?></span>
+			</article>
+		</section>
 
-			<section class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3 mb-4" aria-label="Sales overview">
-				<div class="col">
-					<article class="card border-0 shadow-sm h-100">
-						<div class="card-body">
-							<div class="d-flex align-items-center gap-3">
-								<span class="icon-tile bg-success-subtle text-success-emphasis"><i class="bi bi-cash-stack"></i></span>
-								<div class="min-w-0">
-									<h2 class="stat-label mb-1">Total Net Revenue</h2>
-									<p class="stat-value mb-0"><?= $loadError === '' ? e(dashboardMoney($kpiMetrics['netRevenue'])) : '—' ?></p>
-								</div>
-							</div>
-							<p class="small text-body-secondary mt-2 mb-2"><?= $kpiPeriod === 'week' ? 'Completed orders this week to date' : 'Completed orders today' ?></p>
-							<nav class="btn-group btn-group-sm" aria-label="Revenue time range">
-								<a class="btn <?= $kpiPeriod === 'today' ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= e(dashboardUrl(array_merge($baseParams, ['kpi' => 'today']))) ?>" <?= $kpiPeriod === 'today' ? 'aria-current="page"' : '' ?>>Today</a>
-								<a class="btn <?= $kpiPeriod === 'week' ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= e(dashboardUrl(array_merge($baseParams, ['kpi' => 'week']))) ?>" <?= $kpiPeriod === 'week' ? 'aria-current="page"' : '' ?>>This Week</a>
+		<div class="dashboard-grid">
+			<section class="cl-card" aria-labelledby="sales-trend-heading">
+				<div class="cl-card-header">
+					<div>
+						<h2 class="cl-card-title" id="sales-trend-heading">Sales trend</h2>
+						<p class="cl-card-subtitle"><?= e($trendLabel) ?> · Net revenue by channel</p>
+					</div>
+					<div class="cl-row">
+						<?php if ($trendMode === 'month'): ?>
+							<nav class="cl-row" aria-label="Move sales trend window">
+								<?php if ($previousTrendDisabled): ?>
+									<span class="cl-btn cl-btn-sm cl-btn-icon" aria-disabled="true">←</span>
+								<?php else: ?>
+									<a class="cl-btn cl-btn-sm cl-btn-icon" href="<?= e($previousTrendUrl) ?>" aria-label="Previous month">←</a>
+								<?php endif; ?>
+								<?php if ($nextTrendDisabled): ?>
+									<span class="cl-btn cl-btn-sm cl-btn-icon" aria-disabled="true">→</span>
+								<?php else: ?>
+									<a class="cl-btn cl-btn-sm cl-btn-icon" href="<?= e($nextTrendUrl) ?>" aria-label="Next month">→</a>
+								<?php endif; ?>
 							</nav>
-						</div>
-					</article>
+						<?php endif; ?>
+						<nav class="cl-tabs" aria-label="Sales trend period">
+							<a href="<?= e(dashboardUrl(array_merge($baseParams, ['trend' => 'week']))) ?>" <?= $trendMode === 'week' ? 'aria-current="page"' : '' ?>>Week</a>
+							<a href="<?= e(dashboardUrl(array_merge($baseParams, ['trend' => 'month']))) ?>" <?= $trendMode === 'month' ? 'aria-current="page"' : '' ?>>7 months</a>
+						</nav>
+					</div>
 				</div>
-				<div class="col">
-					<article class="card border-0 shadow-sm h-100">
-						<div class="card-body">
-							<div class="d-flex align-items-center gap-3">
-								<span class="icon-tile bg-primary-subtle text-primary-emphasis"><i class="bi bi-bag-check"></i></span>
-								<div class="min-w-0">
-									<h2 class="stat-label mb-1">Completed Orders</h2>
-									<p class="stat-value mb-0"><?= $loadError === '' ? e($kpiMetrics['orders']) : '—' ?></p>
-								</div>
+				<?php if ($loadError === ''): ?>
+					<div class="trend-chart">
+						<div class="trend-axis" aria-hidden="true">
+							<span><?= e(dashboardCompactMoney($trendScale)) ?></span>
+							<span><?= e(dashboardCompactMoney($trendScale / 2)) ?></span>
+							<span>₱0</span>
+						</div>
+						<div class="trend-plot">
+							<div class="trend-grid" aria-hidden="true"><span></span><span></span><span></span></div>
+							<div class="trend-columns" role="list" aria-label="Net revenue by channel">
+								<?php foreach ($trendData as $bucket): ?>
+									<?php
+										$tipParts = [];
+										foreach ($trendChannels as $channel => $channelStyle) {
+											$tipParts[] = $channel . ' ' . dashboardMoney($bucket['values'][$channel]);
+										}
+									?>
+									<div class="trend-column" role="listitem" tabindex="0" aria-label="<?= e($bucket['fullLabel'] . ': ' . implode(', ', $tipParts)) ?>">
+										<div class="trend-bars">
+											<?php foreach ($trendChannels as $channel => $channelStyle): ?>
+												<?php
+													$amount = $bucket['values'][$channel];
+													$height = $trendScale > 0 && $amount > 0 ? max(1.5, ($amount / $trendScale) * 100) : 0;
+												?>
+												<div class="trend-bar" style="height: <?= e(number_format($height, 2, '.', '')) ?>%; background: <?= e($channelStyle['color']) ?>;"<?= $height <= 0 ? ' data-zero' : '' ?>></div>
+											<?php endforeach; ?>
+										</div>
+										<span class="trend-label"><?= e($bucket['label']) ?></span>
+										<div class="trend-tip" aria-hidden="true">
+											<strong><?= e($bucket['fullLabel']) ?></strong>
+											<?php foreach ($trendChannels as $channel => $channelStyle): ?>
+												<span><span class="legend-item"><span class="legend-swatch" style="background: <?= e($channelStyle['color']) ?>;"></span><?= e($channel) ?></span><?= e(dashboardMoney($bucket['values'][$channel])) ?></span>
+											<?php endforeach; ?>
+										</div>
+									</div>
+								<?php endforeach; ?>
 							</div>
-							<p class="small text-body-secondary mt-2 mb-2"><?= $kpiPeriod === 'week' ? 'Completed orders this week to date' : 'Completed orders today' ?></p>
-							<nav class="btn-group btn-group-sm" aria-label="Order time range">
-								<a class="btn <?= $kpiPeriod === 'today' ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= e(dashboardUrl(array_merge($baseParams, ['kpi' => 'today']))) ?>" <?= $kpiPeriod === 'today' ? 'aria-current="page"' : '' ?>>Today</a>
-								<a class="btn <?= $kpiPeriod === 'week' ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= e(dashboardUrl(array_merge($baseParams, ['kpi' => 'week']))) ?>" <?= $kpiPeriod === 'week' ? 'aria-current="page"' : '' ?>>This Week</a>
-							</nav>
 						</div>
-					</article>
-				</div>
-				<div class="col">
-					<article class="card border-0 shadow-sm h-100">
-						<div class="card-body">
-							<div class="d-flex align-items-center gap-3">
-								<span class="icon-tile bg-info-subtle text-info-emphasis"><i class="bi bi-graph-up"></i></span>
-								<div class="min-w-0">
-									<h2 class="stat-label mb-1">Average Orders</h2>
-									<p class="stat-value mb-0"><?= $loadError === '' ? e(number_format($averageOrders, 1)) : '—' ?></p>
-								</div>
-							</div>
-							<p class="small text-body-secondary mt-2 mb-0">Completed orders per elapsed day this week</p>
-						</div>
-					</article>
-				</div>
-				<div class="col">
-					<article class="card border-0 shadow-sm h-100">
-						<div class="card-body">
-							<div class="d-flex align-items-center gap-3">
-								<span class="icon-tile bg-warning-subtle text-warning-emphasis"><i class="bi bi-display"></i></span>
-								<div class="min-w-0">
-									<h2 class="stat-label mb-1">Kiosk Queue</h2>
-									<p class="stat-value mb-0" aria-hidden="true">&nbsp;</p>
-								</div>
-							</div>
-						</div>
-					</article>
-				</div>
+					</div>
+					<div class="legend" aria-label="Sales trend legend">
+						<?php foreach ($trendChannels as $channel => $channelStyle): ?>
+							<span class="legend-item"><span class="legend-swatch" style="background: <?= e($channelStyle['color']) ?>;"></span><?= e($channel) ?></span>
+						<?php endforeach; ?>
+					</div>
+				<?php endif; ?>
 			</section>
 
-			<div class="row g-3 mb-3">
-				<div class="col-12 col-xl-7">
-					<section class="card border-0 shadow-sm h-100" aria-labelledby="sales-trend-heading">
-						<div class="card-body">
-							<h2 class="h5 fw-semibold mb-1" id="sales-trend-heading">Sales Trend</h2>
-							<p class="small text-body-secondary mb-3"><?= e($trendLabel) ?> · Net revenue by channel</p>
-							<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-								<nav class="btn-group btn-group-sm" aria-label="Sales trend period">
-									<a class="btn <?= $trendMode === 'week' ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= e(dashboardUrl(array_merge($baseParams, ['trend' => 'week']))) ?>" <?= $trendMode === 'week' ? 'aria-current="page"' : '' ?>>Week</a>
-									<a class="btn <?= $trendMode === 'month' ? 'btn-primary' : 'btn-outline-secondary' ?>" href="<?= e(dashboardUrl(array_merge($baseParams, ['trend' => 'month']))) ?>" <?= $trendMode === 'month' ? 'aria-current="page"' : '' ?>>7 Months</a>
-								</nav>
-								<?php if ($trendMode === 'month'): ?>
-									<nav class="btn-group btn-group-sm" aria-label="Move sales trend window">
-										<?php if ($previousTrendDisabled): ?>
-											<span class="btn btn-outline-secondary disabled" aria-disabled="true"><i class="bi bi-chevron-left"></i></span>
-										<?php else: ?>
-											<a class="btn btn-outline-secondary" href="<?= e($previousTrendUrl) ?>" aria-label="Previous month"><i class="bi bi-chevron-left"></i></a>
-										<?php endif; ?>
-										<?php if ($nextTrendDisabled): ?>
-											<span class="btn btn-outline-secondary disabled" aria-disabled="true"><i class="bi bi-chevron-right"></i></span>
-										<?php else: ?>
-											<a class="btn btn-outline-secondary" href="<?= e($nextTrendUrl) ?>" aria-label="Next month"><i class="bi bi-chevron-right"></i></a>
-										<?php endif; ?>
-									</nav>
+			<section class="cl-card" aria-labelledby="revenue-share-heading">
+				<div class="cl-card-header">
+					<div>
+						<h2 class="cl-card-title" id="revenue-share-heading">Revenue share by channel</h2>
+						<p class="cl-card-subtitle"><?= e($sharePeriodLabel) ?> · Completed net revenue</p>
+					</div>
+				</div>
+				<?php if ($loadError === ''): ?>
+					<div class="share-bar" role="img" aria-label="Revenue share for <?= e($sharePeriodLabel) ?>: <?= e(implode(', ', array_map(static fn($channel) => $channel . ' ' . number_format($sharePercentages[$channel], 1) . '%', array_keys($shareTotals)))) ?>">
+						<?php if ($shareRevenueTotal <= 0): ?>
+							<span class="share-empty"></span>
+						<?php else: ?>
+							<?php foreach ($shareTotals as $channel => $amount): ?>
+								<?php if ($amount > 0): ?>
+									<span class="share-part" style="flex: <?= e(number_format($sharePercentages[$channel], 3, '.', '')) ?> 1 0; background: <?= e($trendChannels[$channel]['color']) ?>;" title="<?= e($channel . ': ' . dashboardMoney($amount)) ?>"><?= $sharePercentages[$channel] >= 12 ? e(number_format($sharePercentages[$channel], 0)) . '%' : '' ?></span>
 								<?php endif; ?>
-							</div>
-							<?php if ($loadError === ''): ?>
-								<div class="trend-chart">
-									<div class="trend-columns">
-										<?php foreach ($trendData as $bucket): ?>
-											<div class="trend-column" title="<?= e($bucket['fullLabel']) ?>">
-												<div class="trend-bars">
-													<?php foreach ($trendChannels as $channel => $channelStyle): ?>
-														<?php
-															$amount = $bucket['values'][$channel];
-															$height = $trendMax > 0 && $amount > 0 ? ($amount / $trendMax) * 100 : 0;
-														?>
-														<div
-															class="trend-bar"
-															style="height: <?= e(number_format($height, 2, '.', '')) ?>%; background: <?= e($channelStyle['color']) ?>;"
-															title="<?= e($channel . ': ' . dashboardMoney($amount)) ?>"
-															aria-label="<?= e($bucket['fullLabel'] . ', ' . $channel . ': ' . dashboardMoney($amount)) ?>">
-														</div>
-													<?php endforeach; ?>
-												</div>
-												<span class="trend-label"><?= e($bucket['label']) ?></span>
-											</div>
-										<?php endforeach; ?>
-									</div>
-								</div>
-								<div class="d-flex flex-wrap gap-3 mt-3" aria-label="Sales trend legend">
-									<?php foreach ($trendChannels as $channel => $channelStyle): ?>
-										<span class="d-inline-flex align-items-center gap-2 small text-body-secondary"><span class="legend-swatch" style="background: <?= e($channelStyle['color']) ?>;"></span><?= e($channel) ?></span>
-									<?php endforeach; ?>
-								</div>
-							<?php endif; ?>
-						</div>
-					</section>
-				</div>
+							<?php endforeach; ?>
+						<?php endif; ?>
+					</div>
+					<ul class="share-list">
+						<?php foreach ($shareTotals as $channel => $amount): ?>
+							<li>
+								<span class="legend-item"><span class="legend-swatch" style="background: <?= e($trendChannels[$channel]['color']) ?>;"></span><?= e($channel) ?></span>
+								<span class="cl-money"><?= e(dashboardMoney($amount)) ?></span>
+								<span class="share-percent"><?= e(number_format($sharePercentages[$channel], 1)) ?>%</span>
+							</li>
+						<?php endforeach; ?>
+					</ul>
+				<?php endif; ?>
+				<form class="share-filters" method="get" action="dashboard.php" aria-label="Revenue share period">
+					<input type="hidden" name="kpi" value="<?= e($kpiPeriod) ?>">
+					<input type="hidden" name="trend" value="<?= e($trendMode) ?>">
+					<input type="hidden" name="trendAnchor" value="<?= e($trendAnchor->format('Y-m')) ?>">
+					<label for="share-month">Month
+						<select id="share-month" name="shareMonth">
+							<?php for ($optionMonth = 1; $optionMonth <= 12; $optionMonth++): ?>
+								<option value="<?= e($optionMonth) ?>" <?= $shareMonth === $optionMonth ? 'selected' : '' ?>><?= e(date('F', mktime(0, 0, 0, $optionMonth, 1))) ?></option>
+							<?php endfor; ?>
+						</select>
+					</label>
+					<label for="share-year">Year
+						<select id="share-year" name="shareYear">
+							<?php for ($optionYear = $firstYear; $optionYear <= $currentYear; $optionYear++): ?>
+								<option value="<?= e($optionYear) ?>" <?= $shareYear === $optionYear ? 'selected' : '' ?>><?= e($optionYear) ?></option>
+							<?php endfor; ?>
+						</select>
+					</label>
+					<button class="cl-btn cl-btn-secondary" type="submit">Show</button>
+				</form>
+			</section>
+		</div>
 
-				<div class="col-12 col-xl-5">
-					<section class="card border-0 shadow-sm h-100" aria-labelledby="revenue-share-heading">
-						<div class="card-body">
-							<h2 class="h5 fw-semibold mb-1" id="revenue-share-heading">Revenue Share by Channel</h2>
-							<p class="small text-body-secondary mb-3"><?= e($sharePeriodLabel) ?> · Completed net revenue</p>
-							<?php if ($loadError === ''): ?>
-								<div class="revenue-share-layout mb-3">
-									<div class="share-pie" role="img" aria-label="Revenue share by channel for <?= e($sharePeriodLabel) ?>" style="background: <?= e($pieStyle) ?>;"></div>
-									<ul class="list-unstyled mb-0 d-grid gap-2">
-										<?php foreach ($shareTotals as $channel => $amount): ?>
-											<li>
-												<div class="d-flex align-items-center justify-content-between gap-2">
-													<span class="d-inline-flex align-items-center gap-2 small"><span class="legend-swatch" style="background: <?= e($trendChannels[$channel]['color']) ?>;"></span><?= e($channel) ?></span>
-													<span class="fw-semibold"><?= e(number_format($sharePercentages[$channel], 1)) ?>%</span>
-												</div>
-												<div class="small text-body-secondary"><?= e(dashboardMoney($amount)) ?></div>
-											</li>
-										<?php endforeach; ?>
-									</ul>
-								</div>
-							<?php endif; ?>
-							<form class="d-flex flex-wrap align-items-end gap-2" method="get" action="dashboard.php" aria-label="Revenue share period">
-								<input type="hidden" name="kpi" value="<?= e($kpiPeriod) ?>">
-								<input type="hidden" name="trend" value="<?= e($trendMode) ?>">
-								<input type="hidden" name="trendAnchor" value="<?= e($trendAnchor->format('Y-m')) ?>">
-								<div>
-									<label for="share-month" class="form-label small text-body-secondary mb-1">Month</label>
-									<select id="share-month" class="form-select form-select-sm" name="shareMonth">
-										<?php for ($optionMonth = 1; $optionMonth <= 12; $optionMonth++): ?>
-											<option value="<?= e($optionMonth) ?>" <?= $shareMonth === $optionMonth ? 'selected' : '' ?>><?= e(date('F', mktime(0, 0, 0, $optionMonth, 1))) ?></option>
-										<?php endfor; ?>
-									</select>
-								</div>
-								<div>
-									<label for="share-year" class="form-label small text-body-secondary mb-1">Year</label>
-									<select id="share-year" class="form-select form-select-sm" name="shareYear">
-										<?php for ($optionYear = $firstYear; $optionYear <= $currentYear; $optionYear++): ?>
-											<option value="<?= e($optionYear) ?>" <?= $shareYear === $optionYear ? 'selected' : '' ?>><?= e($optionYear) ?></option>
-										<?php endfor; ?>
-									</select>
-								</div>
-								<button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-funnel me-1"></i>Show</button>
-							</form>
-						</div>
-					</section>
+		<div class="dashboard-grid">
+			<section class="cl-card" aria-labelledby="top-items-heading">
+				<div class="cl-card-header">
+					<div>
+						<h2 class="cl-card-title" id="top-items-heading">Top 5 best-selling items</h2>
+						<p class="cl-card-subtitle">Units sold during <?= e($sharePeriodLabel) ?></p>
+					</div>
+					<nav class="cl-tabs" aria-label="Best-selling items channel">
+						<button type="button" data-item-channel-tab="retail" aria-pressed="true">PoS-Retail</button>
+						<button type="button" data-item-channel-tab="kiosk" aria-pressed="false">PoS-Kiosk</button>
+					</nav>
 				</div>
-			</div>
+				<?php foreach (['retail' => $topItems, 'kiosk' => $topKioskItems] as $itemChannel => $channelItems): ?>
+				<div class="item-channel-panel" data-item-channel-panel="<?= e($itemChannel) ?>"<?= $itemChannel !== 'retail' ? ' hidden' : '' ?>>
+					<?php if ($loadError !== ''): ?>
+						<p class="cl-alert cl-alert-danger" role="alert"><?= e($loadError) ?></p>
+					<?php elseif (!$channelItems): ?>
+						<p class="cl-empty"><strong>No completed item sales</strong>Nothing sold through this channel in <?= e($sharePeriodLabel) ?>.</p>
+					<?php else: ?>
+						<?php $topQuantity = max(1, (int)$channelItems[0]['quantity']); ?>
+						<ol class="meter-list">
+							<?php foreach ($channelItems as $index => $item): ?>
+								<li>
+									<span class="meter-rank"><?= e($index + 1) ?></span>
+									<span class="meter-name"><?= e($item['name']) ?></span>
+									<span class="meter-figure"><?= e($item['quantity']) ?> sold</span>
+									<span class="meter-track" aria-hidden="true"><span class="meter-fill" style="width: <?= e(number_format(($item['quantity'] / $topQuantity) * 100, 1, '.', '')) ?>%"></span></span>
+								</li>
+							<?php endforeach; ?>
+						</ol>
+					<?php endif; ?>
+				</div>
+				<?php endforeach; ?>
+			</section>
 
-			<div class="row g-3">
-				<div class="col-12 col-xl-7">
-					<section class="card border-0 shadow-sm h-100" aria-labelledby="top-items-heading">
-						<div class="card-body pb-0">
-							<div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-3">
-								<div>
-									<h2 class="h5 fw-semibold mb-1" id="top-items-heading">Top 5 Best-Selling Items</h2>
-									<p class="small text-body-secondary mb-0">Units sold during <?= e($sharePeriodLabel) ?></p>
-								</div>
-								<nav class="btn-group btn-group-sm" aria-label="Best-selling items channel">
-									<button type="button" class="btn btn-outline-primary btn-toggle" data-item-channel-tab="retail" aria-pressed="true">PoS-Retail</button>
-									<button type="button" class="btn btn-outline-primary btn-toggle" data-item-channel-tab="kiosk" aria-pressed="false">PoS-Kiosk</button>
-									<button type="button" class="btn btn-outline-primary btn-toggle" data-item-channel-tab="b2b" aria-pressed="false">PoS-B2B</button>
-								</nav>
-							</div>
-						</div>
-						<div class="item-channel-panel" data-item-channel-panel="retail">
-							<?php if ($loadError !== ''): ?>
-								<div class="alert alert-danger mx-3" role="alert"><?= e($loadError) ?></div>
-							<?php elseif (!$topItems): ?>
-								<p class="text-center text-body-secondary py-4 mb-0"><i class="bi bi-inbox d-block fs-2 mb-2"></i>No completed item sales for this month.</p>
-							<?php else: ?>
-								<div class="table-responsive">
-									<table class="table table-hover align-middle mb-0">
-										<thead class="table-light"><tr><th scope="col">#</th><th scope="col">Item</th><th scope="col" class="text-end">Qty Sold</th></tr></thead>
-										<tbody>
-											<?php foreach ($topItems as $index => $item): ?>
-												<tr>
-													<td class="text-body-secondary" style="width: 3rem;"><?= e($index + 1) ?></td>
-													<td class="fw-medium"><?= e($item['name']) ?></td>
-													<td class="text-end"><?= e($item['quantity']) ?></td>
-												</tr>
-											<?php endforeach; ?>
-										</tbody>
-									</table>
-								</div>
-							<?php endif; ?>
-						</div>
-						<div class="item-channel-panel" data-item-channel-panel="kiosk" hidden></div>
-						<div class="item-channel-panel" data-item-channel-panel="b2b" hidden></div>
-					</section>
+			<section class="cl-card" aria-labelledby="recent-transactions-heading">
+				<div class="cl-card-header">
+					<div>
+						<h2 class="cl-card-title" id="recent-transactions-heading">Recent transactions</h2>
+						<p class="cl-card-subtitle">Latest five across all channels</p>
+					</div>
+					<a class="cl-btn cl-btn-sm cl-btn-ghost" href="/cl-test/salestest/thistory.php">View all <?= clIcon('arrow-right') ?></a>
 				</div>
-
-				<div class="col-12 col-xl-5">
-					<section class="card border-0 shadow-sm h-100" aria-labelledby="recent-transactions-heading">
-						<div class="card-body">
-							<div class="d-flex flex-wrap align-items-start justify-content-between gap-2 mb-2">
-								<div>
-									<h2 class="h5 fw-semibold mb-1" id="recent-transactions-heading">Recent Transactions Feed</h2>
-									<p class="small text-body-secondary mb-0">Latest five transactions across available channels</p>
+				<?php if ($loadError !== ''): ?>
+					<p class="cl-alert cl-alert-danger" role="alert"><?= e($loadError) ?></p>
+				<?php elseif (!$recentTransactions): ?>
+					<p class="cl-empty"><strong>No transactions yet</strong>Completed sales will appear here.</p>
+				<?php else: ?>
+					<ul class="recent-list">
+						<?php foreach ($recentTransactions as $transaction): ?>
+							<?php
+								$paymentMode = $transaction['tm-PaymentMode'] === 'Bank' ? 'Bank Transfer' : $transaction['tm-PaymentMode'];
+								$status = (string)$transaction['tm-Status'];
+								$statusTone = $status === 'Completed' ? 'cl-tag-success' : (stripos($status, 'void') !== false ? 'cl-tag-danger' : 'cl-tag-neutral');
+								$channelColor = $trendChannels[$transaction['channel']]['color'] ?? 'var(--cl-faint)';
+							?>
+							<li class="recent-item">
+								<span class="recent-invoice"><?= e($transaction['tm-InvoiceNo']) ?></span>
+								<span class="recent-amount cl-money"><?= e(dashboardMoney($transaction['tm-AmountDue'])) ?></span>
+								<div class="recent-meta">
+									<span class="channel-dot"><span class="legend-swatch" style="background: <?= e($channelColor) ?>;"></span><?= e($transaction['channel']) ?></span>
+									<time datetime="<?= e(date('c', strtotime((string)$transaction['tm-TransactionDate']))) ?>"><?= e(date('M j, g:i A', strtotime((string)$transaction['tm-TransactionDate']))) ?></time>
+									<span><?= e($paymentMode) ?></span>
+									<span class="cl-tag <?= $statusTone ?>"><?= e($status) ?></span>
 								</div>
-								<a class="btn btn-outline-secondary btn-sm" href="thistory.php">View all</a>
-							</div>
-							<?php if ($loadError !== ''): ?>
-								<div class="alert alert-danger mb-0" role="alert"><?= e($loadError) ?></div>
-							<?php elseif (!$recentTransactions): ?>
-								<p class="text-center text-body-secondary py-4 mb-0"><i class="bi bi-inbox d-block fs-2 mb-2"></i>No transactions yet.</p>
-							<?php else: ?>
-								<ul class="list-group list-group-flush">
-									<?php foreach ($recentTransactions as $transaction): ?>
-										<?php
-											$paymentMode = $transaction['tm-PaymentMode'] === 'Bank' ? 'Bank Transfer' : $transaction['tm-PaymentMode'];
-											$statusBadge = $transaction['tm-Status'] === 'Completed' ? 'text-bg-success' : 'text-bg-secondary';
-										?>
-										<li class="list-group-item px-0">
-											<div class="d-flex justify-content-between gap-3">
-												<span class="fw-semibold text-primary-emphasis text-truncate"><?= e($transaction['tm-InvoiceNo']) ?></span>
-												<span class="fw-semibold text-nowrap"><?= e(dashboardMoney($transaction['tm-AmountDue'])) ?></span>
-											</div>
-											<div class="d-flex flex-wrap align-items-center gap-2 small text-body-secondary mt-1">
-												<span class="fw-semibold text-primary">PoS-Retail</span>
-												<time datetime="<?= e(date('c', strtotime((string)$transaction['tm-TransactionDate']))) ?>"><?= e(date('M j, g:i A', strtotime((string)$transaction['tm-TransactionDate']))) ?></time>
-												<span><?= e($paymentMode) ?></span>
-												<span class="badge rounded-pill <?= $statusBadge ?>"><?= e($transaction['tm-Status']) ?></span>
-											</div>
-										</li>
-									<?php endforeach; ?>
-								</ul>
-							<?php endif; ?>
-						</div>
-					</section>
-				</div>
-			</div>
+							</li>
+						<?php endforeach; ?>
+					</ul>
+				<?php endif; ?>
+			</section>
 		</div>
 	</main>
-
-	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 	<script>
 		(function () {
 			'use strict';
-
-			const clock = document.getElementById('dashboard-clock');
-			function updateClock() {
-				const now = new Date();
-				clock.dateTime = now.toISOString();
-				clock.textContent = new Intl.DateTimeFormat(undefined, {
-					weekday: 'long',
-					year: 'numeric',
-					month: 'long',
-					day: 'numeric',
-					hour: 'numeric',
-					minute: '2-digit',
-					second: '2-digit'
-				}).format(now);
-			}
-			window.setInterval(updateClock, 1000);
 
 			const itemChannelTabs = document.querySelectorAll('[data-item-channel-tab]');
 			const itemChannelPanels = document.querySelectorAll('[data-item-channel-panel]');

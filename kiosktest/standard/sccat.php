@@ -42,6 +42,13 @@ try {
     error_log('Cake family category load error: ' . $exception->getMessage());
     $loadError = 'Categories could not be loaded.';
 }
+
+// The menu opens the first category's cakes directly (scitem.php lists every category beside them),
+// so this screen is only shown when there are no categories to open.
+if ($loadError === '' && $categories !== []) {
+    header('Location: scitem.php?cfc-Id=' . rawurlencode((string) $categories[0]['cfc-Id']));
+    exit;
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -49,13 +56,16 @@ try {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CakeLab | Standard Cakes</title>
-    <link rel="stylesheet" href="../assets/kiosk.css?v=4">
+    <link rel="stylesheet" href="../assets/kiosk.css?v=9">
     <?php require_once __DIR__ . '/../../assets/brand_head.php'; clBrandHead('kiosk'); ?>
 </head>
 <body>
     <main class="cake-category-page">
         <nav class="cake-category-nav" aria-label="Cake family categories">
-            <a class="cake-category-nav__back" href="../4cards.php" aria-label="Back to categories">&larr;</a>
+            <div class="cake-category-nav__head">
+                <a class="cake-category-nav__back" href="../4cards.php" aria-label="Back to categories">&larr;</a>
+                <span class="cake-category-nav__title">Standard Cakes</span>
+            </div>
 
             <?php if ($loadError !== ''): ?>
                 <p class="cake-category-nav__error" role="alert"><?= esc($loadError) ?></p>

@@ -1,18 +1,21 @@
 <?php
+require_once __DIR__ . '/auth.php';
+invtestRequireLogin();
 require_once __DIR__ . '/db.php';
 
 // Accept category id as string (reccat-Id is varchar in your schema)
 $rcategoryId = isset($_GET['reccat-Id']) ? $_GET['reccat-Id'] : '';
+$canManageInventory = invtestCanManageInventory();
 
 // Handle form submission to add a new item
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'add_item') {
+    invtestRequireStaff();
     $newrId = isset($_POST['rec-Id']) ? trim($_POST['rec-Id']) : '';
     $newrCat = isset($_POST['reccat-Id']) ? trim($_POST['reccat-Id']) : '';
     $newrName = isset($_POST['rec-Name']) ? trim($_POST['rec-Name']) : '';
 
     if ($newrId !== '' && $newrCat !== '' && $newrName !== '') {
         $ins = $conn->prepare('INSERT INTO `m22-recipe_master` (`rec-Id`,`reccat-Id`,`rec-Name`) VALUES (?,?,?)');
-        // Three placeholders, three bound values ('sssss' here would throw on PHP 8).
         $ins->bind_param('sss', $newrId, $newrCat, $newrName);
         $ins->execute();
         $ins->close();
@@ -36,134 +39,119 @@ if ($rcategoryId !== '') {
     $stmt->fetch();
     $stmt->close();
 }
+
+$recipes = [];
+if ($rcategoryId !== '') {
+    $q = $conn->prepare('SELECT `rec-Id`,`rec-Name`,`rec-PhotoPath` FROM `m22-recipe_master` WHERE `reccat-Id` = ? ORDER BY `rec-Name` ASC');
+    $q->bind_param('s', $rcategoryId);
+    $q->execute();
+    $res = $q->get_result();
+    while ($row = $res->fetch_assoc()) {
+        $recipes[] = $row;
+    }
+    $q->close();
+}
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?php echo htmlspecialchars($rcategoryName ?: 'Items', ENT_QUOTES, 'UTF-8'); ?></title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="/cl-test/invtest/nav.css">
-    <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+    <title><?php echo htmlspecialchars($rcategoryName ?: 'Items', ENT_QUOTES, 'UTF-8'); ?> · CakeLab Inventory</title>
+    <?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
+    <style>
+        /* Photo cards: the recipe's photo on top (a whisk when it has none), its name below. */
+        .recipe-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+        .cl-card.recipe-card { display: flex; flex-direction: column; align-items: stretch; gap: 0; min-width: 0; padding: 0; overflow: hidden; }
+        .recipe-image { display: grid; place-items: center; aspect-ratio: 4 / 3; background: var(--cl-accent-soft); color: var(--cl-accent); }
+        .recipe-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
+        .recipe-image .cl-icon { width: 34px; height: 34px; opacity: .6; }
+        .recipe-name { min-width: 0; padding: 12px 14px 14px; color: var(--cl-ink); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+        button.add-card { height: auto; border: 1px dashed var(--cl-border-strong); background: var(--cl-surface-2); box-shadow: none; font-weight: 600; text-align: left; white-space: normal; }
+        button.add-card:hover:not(:disabled) { border-color: var(--cl-accent); background: var(--cl-accent-soft); }
+        .add-card .recipe-image { background: var(--cl-surface); border-bottom: 1px dashed var(--cl-border-strong); }
+        .add-card .recipe-name { color: var(--cl-text-2); }
+        .dialog-title { margin: 0 0 16px; }
+    </style>
 </head>
-<body class="bg-body-tertiary">
+<body>
     <?php include 'nav.php'; ?>
-
-    <main class="app-main">
-        <div class="container-fluid py-4 px-3 px-lg-4">
-
-            <nav aria-label="breadcrumb">
-                <ol class="breadcrumb small mb-2">
-                    <li class="breadcrumb-item"><a href="/cl-test/invtest/rcategory.php">Recipe Categories</a></li>
-                    <li class="breadcrumb-item active" aria-current="page"><?php echo htmlspecialchars($rcategoryName ?: 'Items', ENT_QUOTES, 'UTF-8'); ?></li>
-                </ol>
-            </nav>
-
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-                <h1 class="page-title mb-0"><?php echo htmlspecialchars($rcategoryName ?: 'Items', ENT_QUOTES, 'UTF-8'); ?></h1>
-                <div class="d-flex gap-2">
-                    <a href="/cl-test/invtest/rcategory.php" class="btn btn-outline-secondary">
-                        <i class="bi bi-arrow-left me-1"></i>Back to categories
-                    </a>
-                    <?php if ($rcategoryId === 'CAT-CCK'): ?>
-                        <a href="/cl-test/invtest/cakebuilder.php" class="btn btn-outline-danger">
-                            <i class="bi bi-cake2 me-1"></i>Open Cake Builder
-                        </a>
-                    <?php endif; ?>
-                    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addRecipeModal">
-                        <i class="bi bi-plus-lg me-1"></i>Add Item
-                    </button>
-                </div>
+    <main class="cl-main">
+        <header class="cl-page-header">
+            <div>
+                <?= clCrumbs([['Recipes', '/cl-test/invtest/rcategory.php'], [$rcategoryName ?: 'Items']]) ?>
+                <h1 class="cl-title"><?php echo htmlspecialchars($rcategoryName ?: 'Items', ENT_QUOTES, 'UTF-8'); ?></h1>
+                <p class="cl-subtitle">Pick a recipe to see its variants and ingredients.</p>
             </div>
+        </header>
 
-            <?php
-            if ($rcategoryId !== '') {
-                $q = $conn->prepare('SELECT `rec-Id`,`rec-Name` FROM `m22-recipe_master` WHERE `reccat-Id` = ? ORDER BY `rec-Name` ASC');
-                $q->bind_param('s', $rcategoryId);
-                $q->execute();
-                $res = $q->get_result();
-
-                if ($res && $res->num_rows > 0) {
-                    echo '<div class="row row-cols-1 row-cols-md-3 g-4">';
-                    while ($row = $res->fetch_assoc()) {
-                        // clickable card that links to rmaster.php with the rec-Id
-                        echo '<div class="col">';
-                        echo '<a class="card card-hover h-100 border-0 shadow-sm text-decoration-none" href="/cl-test/invtest/rmaster.php?rec-Id=' . rawurlencode($row['rec-Id']) . '">';
-                        echo '<div class="card-body d-flex align-items-center gap-3">';
-                        echo '<span class="icon-tile bg-warning-subtle text-warning-emphasis"><i class="bi bi-cake2"></i></span>';
-                        echo '<div class="flex-grow-1 min-w-0">';
-                        echo '<h3 class="h6 fw-semibold text-body mb-1 text-truncate">' . htmlspecialchars($row['rec-Name'], ENT_QUOTES, 'UTF-8') . '</h3>';
-                        echo '<small class="text-body-secondary">ID: ' . htmlspecialchars($row['rec-Id'], ENT_QUOTES, 'UTF-8') . '</small>';
-                        echo '</div>';
-                        echo '<i class="bi bi-chevron-right text-body-secondary card-arrow"></i>';
-                        echo '</div>';
-                        echo '</a>';
-                        echo '</div>';
-                    }
-                    echo '</div>';
-                } else {
-                    echo '<div class="card border-0 shadow-sm"><div class="card-body text-center text-body-secondary py-5">';
-                    echo '<i class="bi bi-inbox fs-1 d-block mb-2"></i>No items found for this category.';
-                    echo '</div></div>';
-                }
-
-                $q->close();
-            } else {
-                echo '<div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle me-2"></i>Invalid category.</div>';
-            }
-            ?>
-
-        </div>
+        <?php if ($rcategoryId !== ''): ?>
+            <?php if (!$recipes): ?><p class="cl-alert cl-alert-info">No items found for this category.</p><?php endif; ?>
+            <div class="recipe-grid">
+                <?php foreach ($recipes as $recipe): ?>
+                    <a class="cl-card recipe-card" href="/cl-test/invtest/rmaster.php?rec-Id=<?= rawurlencode($recipe['rec-Id']) ?>">
+                        <?php $photoUrl = invtestRecipePhotoUrl($recipe['rec-PhotoPath'] ?? null); ?>
+                        <span class="recipe-image" aria-hidden="true"><?php if ($photoUrl !== ''): ?><img src="<?= htmlspecialchars($photoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="" loading="lazy"><?php else: ?><?= clIcon('whisk') ?><?php endif; ?></span>
+                        <span class="recipe-name"><?= htmlspecialchars($recipe['rec-Name'], ENT_QUOTES, 'UTF-8') ?></span>
+                    </a>
+                <?php endforeach; ?>
+                <button id="addBtn" class="cl-card recipe-card add-card" type="button" <?= $canManageInventory ? '' : 'disabled title="Only owners and admins can manage recipes."' ?>>
+                    <span class="recipe-image" aria-hidden="true"><?= clIcon('plus') ?></span>
+                    <span class="recipe-name">Add recipe</span>
+                </button>
+            </div>
+        <?php else: ?>
+            <p class="cl-alert cl-alert-danger">Invalid category.</p>
+        <?php endif; ?>
     </main>
 
-    <!-- Add Recipe modal -->
-    <div class="modal fade" id="addRecipeModal" tabindex="-1" aria-labelledby="addRecipeModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <form method="post" action="/cl-test/invtest/ritem.php">
-                    <input type="hidden" name="action" value="add_item">
-                    <div class="modal-header">
-                        <h2 class="modal-title fs-5" id="addRecipeModalLabel">Add Item</h2>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label for="rec-Id" class="form-label">Item ID</label>
-                                <input type="text" class="form-control" id="rec-Id" name="rec-Id" required>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="reccat-Id" class="form-label">Category</label>
-                                <select class="form-select" id="reccat-Id" name="reccat-Id" required>
-                                    <?php
-                                    // populate categories for dropdown
-                                    $rcats = $conn->query('SELECT `reccat-Id` AS id, `reccat-Name` AS name FROM `m2-recipe_category`');
-                                    if ($rcats) {
-                                        while ($rc = $rcats->fetch_assoc()) {
-                                            $sel = ($rcategoryId === $rc['id']) ? ' selected' : '';
-                                            echo '<option value="' . htmlspecialchars($rc['id'], ENT_QUOTES, 'UTF-8') . '"' . $sel . '>' . htmlspecialchars($rc['name'], ENT_QUOTES, 'UTF-8') . '</option>';
-                                        }
-                                    }
-                                    ?>
-                                </select>
-                            </div>
-                            <div class="col-12">
-                                <label for="rec-Name" class="form-label">Name</label>
-                                <input type="text" class="form-control" id="rec-Name" name="rec-Name" required>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" class="btn btn-primary">Save</button>
-                    </div>
-                </form>
+    <dialog id="modal" class="cl-dialog" aria-labelledby="modal-title">
+        <h2 id="modal-title" class="dialog-title">Add item</h2>
+        <form method="post" action="/cl-test/invtest/ritem.php">
+            <input type="hidden" name="action" value="add_item">
+            <div class="cl-field">
+                <label for="rec-Id">Item ID</label>
+                <input type="text" id="rec-Id" name="rec-Id" required>
             </div>
-        </div>
-    </div>
+            <div class="cl-field">
+                <label for="reccat-Id">Category</label>
+                <select id="reccat-Id" name="reccat-Id" required>
+                    <?php
+                    // populate categories for dropdown
+                    $rcats = $conn->query('SELECT `reccat-Id` AS id, `reccat-Name` AS name FROM `m2-recipe_category`');
+                    if ($rcats) {
+                        while ($rc = $rcats->fetch_assoc()) {
+                            $sel = ($rcategoryId === $rc['id']) ? ' selected' : '';
+                            echo '<option value="' . htmlspecialchars($rc['id'], ENT_QUOTES, 'UTF-8') . '"' . $sel . '>' . htmlspecialchars($rc['name'], ENT_QUOTES, 'UTF-8') . '</option>';
+                        }
+                    }
+                    ?>
+                </select>
+            </div>
+            <div class="cl-field">
+                <label for="rec-Name">Name</label>
+                <input type="text" id="rec-Name" name="rec-Name" required>
+            </div>
+            <div class="cl-dialog-actions">
+                <button type="button" id="cancelBtn" class="cl-btn cl-btn-secondary">Cancel</button>
+                <button type="submit" class="cl-btn cl-btn-primary" <?= $canManageInventory ? '' : 'disabled' ?>>Save</button>
+            </div>
+        </form>
+    </dialog>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <script>
+        const addBtn = document.getElementById('addBtn');
+        const modal = document.getElementById('modal');
+        const cancelBtn = document.getElementById('cancelBtn');
+        if (addBtn) addBtn.addEventListener('click', () => modal.showModal());
+        cancelBtn.addEventListener('click', () => modal.close());
+        // Clicking the backdrop (outside the dialog box) closes it, as the old overlay did.
+        modal.addEventListener('click', (e) => {
+            const box = modal.getBoundingClientRect();
+            const outside = e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom;
+            if (e.target === modal && outside) modal.close();
+        });
+    </script>
 </body>
 </html>

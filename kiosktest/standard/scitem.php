@@ -3,6 +3,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }
 require_once __DIR__ . '/../../invtest/db.php';
+require_once __DIR__ . '/../../assets/photo.php';
 
 function esc(string $value): string
 {
@@ -104,13 +105,16 @@ function moneyRange(array $item): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CakeLab | <?= esc($categoryName) ?></title>
-    <link rel="stylesheet" href="../assets/kiosk.css?v=4">
+    <link rel="stylesheet" href="../assets/kiosk.css?v=9">
     <?php require_once __DIR__ . '/../../assets/brand_head.php'; clBrandHead('kiosk'); ?>
 </head>
 <body>
     <main class="cake-switch-page">
         <nav class="cake-category-nav cake-switch-page__nav" aria-label="Cake family categories">
-            <a class="cake-category-nav__back" href="sccat.php" aria-label="Back to cake categories">&larr;</a>
+            <div class="cake-category-nav__head">
+                <a class="cake-category-nav__back" href="../4cards.php" aria-label="Back to the menu">&larr;</a>
+                <span class="cake-category-nav__title">Standard Cakes</span>
+            </div>
             <?php foreach ($categories as $switchCategory): ?>
                 <?php $switchId = (string) $switchCategory['cfc-Id']; ?>
                 <a
@@ -145,7 +149,12 @@ function moneyRange(array $item): string
                         href="scinfo.php?cfi-Id=<?= rawurlencode((string) $itemId) ?>&rec-Id=<?= rawurlencode($recipeId) ?>&cfc-Id=<?= rawurlencode($categoryId) ?>"
                     >
                         <div class="cake-item-card__photo" aria-hidden="true">
-                            <span></span>
+                            <?php $itemPhoto = clPhotoUrl($item['cfi-Photopath'] ?? null); ?>
+                            <?php if ($itemPhoto !== ''): ?>
+                                <img src="<?= esc($itemPhoto) ?>" alt="" loading="lazy">
+                            <?php else: ?>
+                                <span></span>
+                            <?php endif; ?>
                         </div>
                         <div class="cake-item-card__copy">
                             <h2><?= esc($itemName) ?></h2>

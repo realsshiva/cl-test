@@ -1,5 +1,6 @@
 <?php
-require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/pos_shift_helpers.php';
+posRequireLogin();
 require_once __DIR__ . '/product_stock_helpers.php';
 
 function e($value): string
@@ -19,8 +20,11 @@ if ($productId === false || $productId < 1) {
 }
 
 $productQuery = $conn->prepare(
-	'SELECT p.`pti-Id`, p.`pti-Name`, p.`pti-Variant`, p.`pti-Price`,
-	        p.`ptc-Id`, c.`ptc-Category`,
+	'SELECT p.`pti-Id`, p.`pti-Name`, p.`pti-Variant`, p.`pti-Price`, p.`pti-Photo`,
+	        p.`ptc-Id`, c.`ptc-Category`, p.`pti-CutFrom`, p.`pti-CutYield`,
+	        whole.`pti-Name` AS `whole-Name`, whole.`pti-Variant` AS `whole-Variant`, whole.`pti-Price` AS `whole-Price`,
+	        slice.`pti-Id` AS `slice-Id`, slice.`pti-Name` AS `slice-Name`, slice.`pti-Variant` AS `slice-Variant`,
+	        slice.`pti-Price` AS `slice-Price`, slice.`pti-CutYield` AS `slice-Yield`,
 	        NOT EXISTS (
 	            SELECT 1
 	            FROM `m22-recipe_master` r
@@ -34,6 +38,8 @@ $productQuery = $conn->prepare(
 	        ) AS `is-external`
 	 FROM `m10.1-product_information` p
 	 LEFT JOIN `m10-product_category` c ON c.`ptc-Id` = p.`ptc-Id`
+	 LEFT JOIN `m10.1-product_information` whole ON whole.`pti-Id` = p.`pti-CutFrom`
+	 LEFT JOIN `m10.1-product_information` slice ON slice.`pti-CutFrom` = p.`pti-Id`
 	 WHERE p.`pti-Id` = ?
 	 LIMIT 1'
 );
@@ -53,22 +59,37 @@ $stockExpiryInput = '';
 $openStockDialog = false;
 $stockAdded = ($_GET['stock-added'] ?? '') === '1';
 $canAddStock = (bool)$product['is-external'];
+$managerUserId = posIsOwner() || posIsManager()
+	? (int)($_SESSION['pos_user_id'] ?? 0)
+	: null;
+$actorShiftId = null;
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 	$actionInput = $_POST['action'] ?? '';
 	$quantityInput = $_POST['pts-Quantity'] ?? '';
 	$expiryInput = $_POST['pts-Expiry'] ?? '';
+	$submittedToken = $_POST['csrf_token'] ?? '';
 	$action = is_string($actionInput) ? $actionInput : '';
 	$stockQuantityInput = is_string($quantityInput) ? trim($quantityInput) : '';
 	$stockExpiryInput = is_string($expiryInput) ? trim($expiryInput) : '';
 	$openStockDialog = true;
 
-	if ($action !== 'add_stock') {
+	if (!is_string($submittedToken) || !hash_equals(posCsrfToken(), $submittedToken)) {
+		http_response_code(400);
+		$error = 'This form expired. Reload the page and try again.';
+	} elseif ($action !== 'add_stock') {
 		$error = 'Choose a valid stock action.';
 	} elseif (!$canAddStock) {
 		http_response_code(403);
 		$error = 'Stock can only be added manually for external POS products.';
+	} elseif (posIsCashier()
+		&& ($managerUserId = posManagerAccountId($_POST['manager_username'] ?? null, $_POST['manager_password'] ?? null)) === null) {
+		http_response_code(403);
+		$error = 'Valid active Retail Manager credentials are required to add stock.';
 	} else {
+		if (posIsCashier()) {
+			$actorShiftId = posRequireActiveShift();
+		}
 		$quantity = filter_var(
 			$stockQuantityInput,
 			FILTER_VALIDATE_INT,
@@ -85,16 +106,44 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 				|| $expiryDate <= new DateTimeImmutable('today')) {
 				$error = 'Enter a valid expiration date after today.';
 			} else {
+				$stockTransactionStarted = false;
 				try {
+					$conn->begin_transaction();
+					$stockTransactionStarted = true;
+					if ($actorShiftId !== null) {
+						$shiftGuard = $conn->prepare(
+							'SELECT `sxm-shiftId` FROM `m16_shift_xmaster`
+							 WHERE `sxm-shiftId` = ? AND `ua-userID` = ?
+							   AND LOWER(`sxm-status`) = \'open\'
+							 FOR UPDATE'
+						);
+						$actorUserId = (int)$_SESSION['pos_user_id'];
+						$shiftGuard->bind_param('ii', $actorShiftId, $actorUserId);
+						$shiftGuard->execute();
+						$activeShift = $shiftGuard->get_result()->fetch_assoc();
+						$shiftGuard->close();
+						if (!$activeShift) {
+							throw new RuntimeException('The cashier shift has closed. Reload the product page and try again.');
+						}
+					}
 					$stockInsert = $conn->prepare(
 						'INSERT INTO `m10.2-product_stock`
-						 (`pti-Id`, `pts-Quantity`, `pts-Expiry`)
-						 VALUES (?, ?, ?)'
+						 (`pti-Id`, `sxm-shiftId`, `ua-managerUserId`, `pts-Quantity`, `pts-Expiry`)
+						 VALUES (?, ?, ?, ?, ?)'
 					);
 					$stockQuantityExpiry = $expiryDate->format('Y-m-d');
-					$stockInsert->bind_param('iis', $productId, $quantity, $stockQuantityExpiry);
+					$stockInsert->bind_param(
+						'iiiis',
+						$productId,
+						$actorShiftId,
+						$managerUserId,
+						$quantity,
+						$stockQuantityExpiry
+					);
 					$stockInsert->execute();
 					$stockInsert->close();
+					$conn->commit();
+					$stockTransactionStarted = false;
 
 					$redirect = 'pinfo.php?pti-Id=' . rawurlencode((string)$productId) . '&stock-added=1';
 					if ($embedded) {
@@ -102,7 +151,10 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 					}
 					header('Location: ' . $redirect);
 					exit;
-				} catch (mysqli_sql_exception $exception) {
+				} catch (mysqli_sql_exception | RuntimeException $exception) {
+					if ($stockTransactionStarted) {
+						$conn->rollback();
+					}
 					$error = 'Stock could not be saved: ' . $exception->getMessage();
 				}
 			}
@@ -113,17 +165,38 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 try {
 	recordExpiredProductStock($conn, (int)$productId);
 	$stockQuery = $conn->prepare(
-		'SELECT `pts-Id`, `pts-Quantity`, `pts-Expiry`,
+		'SELECT stock.`pts-Id`, stock.`pts-Quantity`, stock.`pts-Expiry`, stock.`pts-CutFromId`, stock.`pts-CutAt`,
+		        COALESCE(cashier.`ua-fullName`, \'Not recorded\') AS `cashierName`,
+		        COALESCE(manager.`ua-fullName`, \'Not recorded\') AS `managerName`,
 		        \'In Stock\' AS `stock-status`
-		 FROM `m10.2-product_stock`
-		 WHERE `pti-Id` = ?
-		   AND (`pts-Expiry` IS NULL OR `pts-Expiry` > CURDATE())
-		   AND `pts-Quantity` > 0
-		 ORDER BY `pts-Expiry` IS NULL, `pts-Expiry` ASC, `pts-Id` DESC'
+		 FROM `m10.2-product_stock` stock
+		 LEFT JOIN `m16_shift_xmaster` shift ON shift.`sxm-shiftId` = stock.`sxm-shiftId`
+		 LEFT JOIN `m15-user_account` cashier ON cashier.`ua-userID` = shift.`ua-userID`
+		 LEFT JOIN `m15-user_account` manager ON manager.`ua-userID` = stock.`ua-managerUserId`
+		 WHERE stock.`pti-Id` = ?
+		   AND (stock.`pts-Expiry` IS NULL OR stock.`pts-Expiry` > CURDATE())
+		   AND stock.`pts-Quantity` > 0
+		 ORDER BY stock.`pts-Expiry` IS NULL, stock.`pts-Expiry` ASC, stock.`pts-Id` DESC'
 	);
 	$stockQuery->bind_param('i', $productId);
 	$stockQuery->execute();
 	$stockResult = $stockQuery->get_result();
+
+	// Whole cakes in stock that slices can still be cut from.
+	$isSlice = $product['pti-CutFrom'] !== null && (int)$product['pti-CutYield'] > 0;
+	$wholeCakesToCut = 0;
+	if ($isSlice) {
+		$wholeQuery = $conn->prepare(
+			'SELECT COALESCE(SUM(`pts-Quantity`), 0) AS `whole`
+			 FROM `m10.2-product_stock`
+			 WHERE `pti-Id` = ? AND (`pts-Expiry` IS NULL OR `pts-Expiry` > CURDATE()) AND `pts-Quantity` > 0'
+		);
+		$wholeProductId = (int)$product['pti-CutFrom'];
+		$wholeQuery->bind_param('i', $wholeProductId);
+		$wholeQuery->execute();
+		$wholeCakesToCut = (int)$wholeQuery->get_result()->fetch_assoc()['whole'];
+		$wholeQuery->close();
+	}
 } catch (mysqli_sql_exception | RuntimeException $exception) {
 	http_response_code(500);
 	die('Product stock could not be loaded: ' . e($exception->getMessage()));
@@ -138,169 +211,160 @@ $categoryUrl = $product['ptc-Id'] !== null
 <head>
 	<meta charset="UTF-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
-	<title><?php echo e($product['pti-Name']); ?> Stock</title>
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-	<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-	<link rel="stylesheet" href="/cl-test/invtest/nav.css?v=20261103">
-	<?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+	<title><?php echo e($product['pti-Name']); ?> Stock · CakeLab POS</title>
+	<?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('pos'); ?>
+	<style>
+		.product-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 0; color: var(--cl-muted); }
+		.product-facts strong { color: var(--cl-text-2); font-weight: 600; }
+		.product-heading { display: flex; align-items: center; gap: 18px; min-width: 0; }
+		.product-hero { flex: 0 0 auto; width: 132px; aspect-ratio: 4 / 3; border-radius: var(--cl-radius, 12px); object-fit: cover; background: var(--cl-surface-2); border: 1px solid var(--cl-border); display: grid; place-items: center; color: var(--cl-faint); }
+		.product-hero .cl-icon { width: 34px; height: 34px; }
+		@media (max-width: 640px) { .product-heading { align-items: flex-start; } .product-hero { width: 88px; } }
+		.inline-stock-form .cl-field { min-width: 170px; }
+	</style>
 </head>
-<body class="bg-body-tertiary">
+<body<?= $embedded ? ' class="cl-embedded"' : '' ?>>
 	<?php if (!$embedded): ?>
 		<?php include __DIR__ . '/pos_nav.php'; ?>
 	<?php endif; ?>
-	<?php
-	$stockRows = [];
-	$inStockQuantity = 0;
-	while ($stock = $stockResult->fetch_assoc()) {
-		$stockRows[] = $stock;
-		if ($stock['stock-status'] !== 'Expired') {
-			$inStockQuantity += (int)($stock['pts-Quantity'] ?? 0);
-		}
-	}
-	$hasVariant = $product['pti-Variant'] !== null && $product['pti-Variant'] !== '';
-	?>
-
-	<main class="<?php echo $embedded ? '' : 'app-main'; ?>">
-		<div class="container-fluid py-4 px-3 px-lg-4">
-			<nav aria-label="breadcrumb">
-				<ol class="breadcrumb small mb-2">
-					<li class="breadcrumb-item"><a href="pcat.php?view=inventory<?php echo $embedded ? '&amp;embedded=1' : ''; ?>">Inventory</a></li>
-					<li class="breadcrumb-item"><a href="<?php echo e($categoryUrl); ?>"><?php echo e($product['ptc-Category'] ?? 'Uncategorized'); ?></a></li>
-					<li class="breadcrumb-item active" aria-current="page"><?php echo e($product['pti-Name']); ?></li>
-				</ol>
-			</nav>
-
-			<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-				<div>
-					<h1 class="<?php echo $embedded ? 'h5 fw-semibold' : 'page-title'; ?> mb-1"><?php echo e($product['pti-Name']); ?></h1>
-					<?php if ($hasVariant): ?>
-						<span class="badge bg-primary-subtle text-primary-emphasis"><?php echo e($product['pti-Variant']); ?></span>
+	<main class="cl-main">
+		<header class="cl-page-header">
+			<div class="product-heading">
+				<?php $productPhoto = clPhotoUrl($product['pti-Photo'] ?? null); ?>
+				<?php if ($productPhoto !== ''): ?>
+					<img class="product-hero" src="<?= e($productPhoto) ?>" alt="">
+				<?php else: ?>
+					<span class="product-hero" aria-hidden="true"><?= clIcon('box') ?></span>
+				<?php endif; ?>
+			<div>
+				<?= clCrumbs([
+					['Product categories', 'pcat.php?view=inventory' . ($embedded ? '&embedded=1' : '')],
+					[$product['ptc-Category'] ?? 'Uncategorized', $categoryUrl],
+					[$product['pti-Name']],
+				]) ?>
+				<h1 class="cl-title"><?php echo e($product['pti-Name']); ?></h1>
+				<p class="product-facts">
+					<?php if ($product['pti-Variant'] !== null && $product['pti-Variant'] !== ''): ?>
+						<span><strong>Variant:</strong> <?php echo e($product['pti-Variant']); ?></span>
 					<?php endif; ?>
+					<span><strong>Category:</strong> <?php echo e($product['ptc-Category'] ?? 'Uncategorized'); ?></span>
+					<span><strong>Price:</strong> ₱<?php echo e(number_format((float)$product['pti-Price'], 2)); ?></span>
+				</p>
+				<?php if ($isSlice): ?>
+					<p class="product-facts">
+						<span><strong>Cut from:</strong>
+							<a href="pinfo.php?pti-Id=<?= (int)$product['pti-CutFrom'] ?><?= $embedded ? '&amp;embedded=1' : '' ?>"><?= e(trim($product['whole-Name'] . ' ' . ($product['whole-Variant'] ?? ''))) ?></a>,
+							<?= (int)$product['pti-CutYield'] ?> slices per cake (₱<?= e(number_format((float)$product['whole-Price'], 2)) ?> whole)</span>
+						<span><strong>Whole cakes ready to cut:</strong> <?= $wholeCakesToCut ?> (<?= $wholeCakesToCut * (int)$product['pti-CutYield'] ?> slices)</span>
+					</p>
+				<?php elseif ($product['slice-Id'] !== null): ?>
+					<p class="product-facts">
+						<span><strong>Also sold by the slice:</strong>
+							<a href="pinfo.php?pti-Id=<?= (int)$product['slice-Id'] ?><?= $embedded ? '&amp;embedded=1' : '' ?>"><?= e(trim($product['slice-Name'] . ' ' . ($product['slice-Variant'] ?? ''))) ?></a>,
+							<?= (int)$product['slice-Yield'] ?> × ₱<?= e(number_format((float)$product['slice-Price'], 2)) ?></span>
+					</p>
+				<?php endif; ?>
+			</div>
+			</div>
+			<div class="cl-page-actions stock-actions">
+				<a class="cl-btn cl-btn-secondary" href="pos_waste.php?pti-Id=<?php echo (int)$product['pti-Id']; ?><?php echo $embedded ? '&amp;embedded=1' : ''; ?>">Expired stock</a>
+				<?php if ($canAddStock && !posIsManager()): ?>
+					<button class="cl-btn cl-btn-primary" id="open-stock-dialog" type="button"><?= clIcon('plus') ?>Add stock</button>
+				<?php endif; ?>
+			</div>
+		</header>
+		<?php if ($error !== '' && (!$canAddStock || posIsManager())): ?>
+			<p class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></p>
+		<?php endif; ?>
+		<?php if ($stockAdded): ?>
+			<p class="cl-alert cl-alert-success" role="status">Stock batch added.</p>
+		<?php endif; ?>
+		<?php if ($canAddStock && posIsManager()): ?>
+			<form class="inline-stock-form cl-toolbar" method="post">
+				<input type="hidden" name="csrf_token" value="<?php echo e(posCsrfToken()); ?>">
+				<input type="hidden" name="action" value="add_stock">
+				<div class="cl-field">
+					<label for="manager-stock-quantity">Quantity</label>
+					<input id="manager-stock-quantity" name="pts-Quantity" type="number" min="1" step="1" value="<?php echo e($stockQuantityInput); ?>" required>
 				</div>
-				<div class="d-flex flex-wrap gap-2">
-					<?php if ($canAddStock): ?>
-						<button class="btn btn-primary btn-sm" id="open-stock-dialog" type="button" data-bs-toggle="modal" data-bs-target="#stock-dialog"><i class="bi bi-plus-lg me-1"></i>Add Stock</button>
+				<div class="cl-field">
+					<label for="manager-stock-expiry">Expiration date</label>
+					<input id="manager-stock-expiry" name="pts-Expiry" type="date" min="<?php echo e((new DateTimeImmutable('tomorrow'))->format('Y-m-d')); ?>" value="<?php echo e($stockExpiryInput); ?>" required>
+				</div>
+				<button class="cl-btn cl-btn-primary" type="submit">Add stock</button>
+			</form>
+		<?php endif; ?>
+		<section class="cl-card cl-card-flush">
+			<div class="cl-card-header">
+				<h2 class="cl-card-title">Stock batches</h2>
+			</div>
+			<div class="cl-table-wrap">
+				<table class="cl-table">
+					<thead><tr><th>Stock ID</th><th class="cl-num">Quantity</th><th>Expiration date</th><th>Retail cashier</th><th><?= $isSlice ? 'Source' : 'Approved by' ?></th><th>Status</th></tr></thead>
+					<tbody>
+					<?php if ($stockResult->num_rows === 0): ?>
+						<tr><td colspan="6" class="cl-empty"><strong>No stock batches</strong>No stock batches have been received for this product.</td></tr>
+					<?php else: ?>
+						<?php while ($stock = $stockResult->fetch_assoc()): ?>
+							<tr>
+								<td class="cl-muted"><?php echo e($stock['pts-Id']); ?></td>
+								<td class="cl-num cl-strong"><?php echo e($stock['pts-Quantity'] ?? 0); ?></td>
+								<td><?php echo e($stock['pts-Expiry'] ?? 'Not set'); ?></td>
+								<td><?php echo e($stock['cashierName']); ?></td>
+								<?php if ($stock['pts-CutFromId'] !== null): ?>
+									<td>Cut from whole cake batch #<?= e($stock['pts-CutFromId']) ?> on <?= e(date('M j, Y g:i A', strtotime((string)$stock['pts-CutAt']))) ?></td>
+								<?php else: ?>
+									<td><?php echo e($stock['managerName']); ?></td>
+								<?php endif; ?>
+								<td><span class="cl-tag cl-tag-success status-stock"><?php echo e($stock['stock-status']); ?></span></td>
+							</tr>
+						<?php endwhile; ?>
 					<?php endif; ?>
-					<a class="btn btn-outline-secondary btn-sm" href="<?php echo e($categoryUrl); ?>"><i class="bi bi-arrow-left me-1"></i>Back to Inventory</a>
-					<a class="btn btn-outline-danger btn-sm" href="pos_waste.php"<?php echo $embedded ? ' target="_top"' : ''; ?>><i class="bi bi-trash3 me-1"></i>Expired Stock</a>
-				</div>
+					</tbody>
+				</table>
 			</div>
-
-			<?php if ($error !== '' && !$canAddStock): ?>
-				<div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?></div>
-			<?php endif; ?>
-			<?php if ($stockAdded): ?>
-				<div class="alert alert-success alert-dismissible fade show" role="status">
-					<i class="bi bi-check-circle me-2"></i>Stock batch added.
-					<button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-				</div>
-			<?php endif; ?>
-
-			<div class="row row-cols-1 row-cols-sm-3 g-3 mb-4">
-				<div class="col">
-					<div class="card border-0 shadow-sm h-100">
-						<div class="card-body d-flex align-items-center gap-3">
-							<span class="icon-tile bg-primary-subtle text-primary-emphasis"><i class="bi bi-tags"></i></span>
-							<div class="min-w-0">
-								<div class="stat-label">Category</div>
-								<div class="fw-semibold text-truncate"><?php echo e($product['ptc-Category'] ?? 'Uncategorized'); ?></div>
-							</div>
-						</div>
-					</div>
-				</div>
-				<div class="col">
-					<div class="card border-0 shadow-sm h-100">
-						<div class="card-body d-flex align-items-center gap-3">
-							<span class="icon-tile bg-success-subtle text-success-emphasis"><i class="bi bi-cash-coin"></i></span>
-							<div>
-								<div class="stat-label">Price</div>
-								<div class="stat-value"><?php echo e(number_format((float)$product['pti-Price'], 2)); ?></div>
-							</div>
-						</div>
-					</div>
-				</div>
-				<div class="col">
-					<div class="card border-0 shadow-sm h-100">
-						<div class="card-body d-flex align-items-center gap-3">
-							<span class="icon-tile <?php echo $inStockQuantity > 0 ? 'bg-success-subtle text-success-emphasis' : 'bg-danger-subtle text-danger-emphasis'; ?>"><i class="bi bi-box-seam"></i></span>
-							<div>
-								<div class="stat-label">In Stock</div>
-								<div class="stat-value"><?php echo number_format($inStockQuantity); ?></div>
-							</div>
-						</div>
-					</div>
-				</div>
-			</div>
-
-			<div class="card border-0 shadow-sm">
-				<div class="card-header bg-body border-0 pt-3 d-flex align-items-center justify-content-between gap-2">
-					<h2 class="h6 fw-semibold mb-0"><i class="bi bi-stack me-2 text-body-secondary"></i>Stock Batches</h2>
-					<span class="badge rounded-pill text-bg-light border"><?php echo number_format(count($stockRows)); ?></span>
-				</div>
-				<div class="table-responsive">
-					<table class="table table-hover align-middle mb-0">
-						<thead class="table-light"><tr><th>Stock ID</th><th class="text-end">Quantity</th><th>Expiration Date</th><th>Status</th></tr></thead>
-						<tbody>
-						<?php if (count($stockRows) === 0): ?>
-							<tr><td colspan="4" class="text-center text-body-secondary py-5"><i class="bi bi-inbox d-block fs-2 mb-2"></i>No stock batches have been received for this product.</td></tr>
-						<?php else: ?>
-							<?php foreach ($stockRows as $stock): ?>
-								<?php $expired = $stock['stock-status'] === 'Expired'; ?>
-								<tr>
-									<td><?php echo e($stock['pts-Id']); ?></td>
-									<td class="text-end"><?php echo e($stock['pts-Quantity'] ?? 0); ?></td>
-									<td class="text-nowrap"><?php echo e($stock['pts-Expiry'] ?? 'Not set'); ?></td>
-									<td>
-										<span class="badge <?php echo $expired ? 'text-bg-danger' : 'text-bg-success'; ?>">
-											<?php echo e($stock['stock-status']); ?>
-										</span>
-									</td>
-								</tr>
-							<?php endforeach; ?>
-						<?php endif; ?>
-						</tbody>
-					</table>
-				</div>
-			</div>
-		</div>
+		</section>
 	</main>
-
-	<?php if ($canAddStock): ?>
-		<div class="modal fade" id="stock-dialog" tabindex="-1" aria-labelledby="stock-dialog-title" aria-hidden="true">
-			<div class="modal-dialog modal-dialog-centered">
-				<form class="modal-content" method="post">
-					<input type="hidden" name="action" value="add_stock">
-					<div class="modal-header">
-						<h2 class="modal-title h5" id="stock-dialog-title"><i class="bi bi-plus-square me-2"></i>Add Stock</h2>
-						<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+	<?php if ($canAddStock && !posIsManager()): ?>
+		<dialog class="cl-dialog" id="stock-dialog" aria-labelledby="stock-dialog-title">
+			<form method="post">
+				<input type="hidden" name="csrf_token" value="<?php echo e(posCsrfToken()); ?>">
+				<input type="hidden" name="action" value="add_stock">
+				<h2 id="stock-dialog-title">Add stock</h2>
+				<?php if ($error !== ''): ?>
+					<p class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></p>
+				<?php endif; ?>
+				<div class="cl-field">
+					<label for="stock-quantity">Quantity</label>
+					<input id="stock-quantity" name="pts-Quantity" type="number" min="1" step="1" value="<?php echo e($stockQuantityInput); ?>" required>
+				</div>
+				<div class="cl-field">
+					<label for="stock-expiry">Expiration date</label>
+					<input id="stock-expiry" name="pts-Expiry" type="date" min="<?php echo e((new DateTimeImmutable('tomorrow'))->format('Y-m-d')); ?>" value="<?php echo e($stockExpiryInput); ?>" required>
+				</div>
+				<?php if (posIsCashier()): ?>
+					<div class="cl-field">
+						<label for="stock-manager-username">Retail Manager username</label>
+						<input id="stock-manager-username" name="manager_username" autocomplete="username" required>
 					</div>
-					<div class="modal-body">
-						<?php if ($error !== ''): ?>
-							<div class="alert alert-danger py-2" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?php echo e($error); ?></div>
-						<?php endif; ?>
-						<div class="mb-3">
-							<label for="stock-quantity" class="form-label">Quantity</label>
-							<input id="stock-quantity" class="form-control" name="pts-Quantity" type="number" min="1" step="1" value="<?php echo e($stockQuantityInput); ?>" required>
-						</div>
-						<div>
-							<label for="stock-expiry" class="form-label">Expiration Date</label>
-							<input id="stock-expiry" class="form-control" name="pts-Expiry" type="date" min="<?php echo e((new DateTimeImmutable('tomorrow'))->format('Y-m-d')); ?>" value="<?php echo e($stockExpiryInput); ?>" required>
-						</div>
+					<div class="cl-field">
+						<label for="stock-manager-password">Retail Manager password</label>
+						<input id="stock-manager-password" name="manager_password" type="password" autocomplete="current-password" required>
 					</div>
-					<div class="modal-footer">
-						<button class="btn btn-outline-secondary" id="cancel-stock-dialog" type="button" data-bs-dismiss="modal">Cancel</button>
-						<button class="btn btn-primary" type="submit"><i class="bi bi-check-lg me-1"></i>Save</button>
-					</div>
-				</form>
-			</div>
-		</div>
-	<?php endif; ?>
-
-	<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
-	<?php if ($canAddStock && $openStockDialog): ?>
+				<?php endif; ?>
+				<div class="cl-dialog-actions">
+					<button class="cl-btn cl-btn-secondary" id="cancel-stock-dialog" type="button">Cancel</button>
+					<button class="cl-btn cl-btn-primary" type="submit">Save</button>
+				</div>
+			</form>
+		</dialog>
 		<script>
-			// Reopen the form after a failed save so the error and entered values are visible.
-			bootstrap.Modal.getOrCreateInstance(document.getElementById('stock-dialog')).show();
+			const stockDialog = document.getElementById('stock-dialog');
+			document.getElementById('open-stock-dialog').addEventListener('click', () => stockDialog.showModal());
+			document.getElementById('cancel-stock-dialog').addEventListener('click', () => stockDialog.close());
+			<?php if ($openStockDialog): ?>
+			stockDialog.showModal();
+			<?php endif; ?>
 		</script>
 	<?php endif; ?>
 </body>

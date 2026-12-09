@@ -3,6 +3,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }
 require_once __DIR__ . '/../../invtest/db.php';
+require_once __DIR__ . '/../../assets/photo.php';
 
 function esc(string $value): string
 {
@@ -109,7 +110,7 @@ if (!isset($_SESSION['kiosk_cart_csrf'])) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CakeLab | <?= esc($itemName) ?></title>
-    <link rel="stylesheet" href="../assets/kiosk.css?v=4">
+    <link rel="stylesheet" href="../assets/kiosk.css?v=9">
     <?php require_once __DIR__ . '/../../assets/brand_head.php'; clBrandHead('kiosk'); ?>
 </head>
 <body>
@@ -123,7 +124,12 @@ if (!isset($_SESSION['kiosk_cart_csrf'])) {
             <div class="cake-detail-layout">
                 <article class="cake-detail-product">
                     <div class="cake-detail-product__photo" aria-label="Chosen cake photo">
-                        <span aria-hidden="true"></span>
+                        <?php $itemPhoto = clPhotoUrl($item['cfi-Photopath'] ?? null); ?>
+                        <?php if ($itemPhoto !== ''): ?>
+                            <img src="<?= esc($itemPhoto) ?>" alt="<?= esc($itemName) ?>">
+                        <?php else: ?>
+                            <span aria-hidden="true"></span>
+                        <?php endif; ?>
                     </div>
                     <div class="cake-detail-product__copy">
                         <p class="cake-detail-product__eyebrow">Chosen Cake</p>

@@ -1,5 +1,6 @@
 <?php
-require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/pos_auth.php';
+posRequireLogin();
 
 function e($value): string
 {
@@ -30,6 +31,14 @@ if (!$category) {
 
 $inventoryMode = ($_GET['view'] ?? '') === 'inventory';
 $embedded = $inventoryMode && ($_GET['embedded'] ?? '') === '1';
+if (posIsManager() && (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST')) {
+    http_response_code(403);
+    exit('Retail Managers cannot add or edit products.');
+}
+if (posIsManager() && !$inventoryMode) {
+    header('Location: /cl-test/postest/pmaster.php?ptc-Id=' . rawurlencode($categoryId) . '&view=inventory');
+    exit;
+}
 $error = '';
 $success = '';
 $selectedSource = '';
@@ -58,7 +67,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $error = 'Choose a valid product to edit.';
         } else {
             $existingProductQuery = $conn->prepare(
-                'SELECT p.`pti-Id`, p.`pti-Name`, p.`pti-Variant`,
+                'SELECT p.`pti-Id`, p.`pti-Name`, p.`pti-Variant`, p.`pti-CutFrom`,
+                        slice.`pti-Id` AS slice_id, slice.`pti-CutYield` AS slice_yield,
                         EXISTS (
                             SELECT 1
                             FROM `m22-recipe_master` r
@@ -72,6 +82,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                               )
                         ) AS is_bakeshop
                  FROM `m10.1-product_information` p
+                 LEFT JOIN `m10.1-product_information` slice ON slice.`pti-CutFrom` = p.`pti-Id`
                  WHERE p.`pti-Id` = ? AND p.`ptc-Id` = ?
                  LIMIT 1'
             );
@@ -86,8 +97,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             } else {
                 $editIsExternal = !(bool)$existingProduct['is_bakeshop'];
                 if ($error === '') {
+                    // A slice costs exactly its whole cake's price / slices per cake, so the whole cake's
+                    // price sets both, in steps that keep the slice price in whole ₱5.
+                    $sliceId = $existingProduct['slice_id'] !== null ? (int)$existingProduct['slice_id'] : null;
+                    $sliceYield = (int)($existingProduct['slice_yield'] ?? 0);
+                    $priceCents = is_numeric($productPrice) ? (int)round((float)$productPrice * 100) : 0;
                     if ($productPrice === '' || !is_numeric($productPrice) || (float)$productPrice < 0 || (float)$productPrice > 99999999.99) {
                         $error = 'Enter a valid product price from 0.00 to 99999999.99.';
+                    } elseif ($existingProduct['pti-CutFrom'] !== null) {
+                        $error = 'A slice is priced from its whole cake. Change the price of the whole cake instead.';
+                    } elseif ($sliceId !== null && $sliceYield > 0 && $priceCents % ($sliceYield * 500) !== 0) {
+                        $error = 'This cake is also sold by the slice: enter a price in steps of ₱'
+                            . ($sliceYield * 5) . ' so each of its ' . $sliceYield . ' slices costs a whole ₱5 step.';
                     } elseif ($editIsExternal && ($editProductName === '' || strlen($editProductName) > 50)) {
                         $error = 'Enter a product name no longer than 50 characters.';
                     } elseif ($editIsExternal && strlen($editProductVariant) > 50) {
@@ -110,9 +131,21 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                             );
                             $update->bind_param('dii', $price, $editProductId, $categoryId);
                         }
+                        $conn->begin_transaction();
                         $update->execute();
                         $update->close();
-                        $success = 'Product updated.';
+                        if ($sliceId !== null && $sliceYield > 0) {
+                            $slicePrice = number_format($priceCents / $sliceYield / 100, 2, '.', '');
+                            $sliceUpdate = $conn->prepare(
+                                'UPDATE `m10.1-product_information` SET `pti-Price` = ? WHERE `pti-Id` = ?'
+                            );
+                            $sliceUpdate->bind_param('si', $slicePrice, $sliceId);
+                            $sliceUpdate->execute();
+                            $sliceUpdate->close();
+                        }
+                        $conn->commit();
+                        $success = $sliceId !== null ? 'Product updated. Its slice price is now ₱'
+                            . number_format($priceCents / max($sliceYield, 1) / 100, 2) . '.' : 'Product updated.';
                         $editingProduct = false;
                     }
                 }
@@ -289,245 +322,237 @@ $productsQuery->close();
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= e($category['ptc-Category']) ?> Products</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="/cl-test/invtest/nav.css?v=20261103">
-    <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+    <title><?= e($category['ptc-Category']) ?> Products · CakeLab POS</title>
+    <?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('pos'); ?>
+    <style>
+        .product-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+            gap: 16px;
+        }
+        .product-card {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid var(--cl-border);
+            border-radius: var(--cl-radius-lg);
+            background: var(--cl-surface);
+            color: inherit;
+            text-decoration: none;
+            box-shadow: var(--cl-shadow-sm);
+            transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+        }
+        .product-card:hover, .product-card:focus-visible {
+            border-color: rgba(var(--cl-accent-rgb), .45);
+            box-shadow: var(--cl-shadow);
+            transform: translateY(-2px);
+            color: inherit;
+        }
+        .product-photo {
+            display: grid;
+            place-items: center;
+            width: 100%;
+            aspect-ratio: 4 / 3;
+            object-fit: cover;
+            background: var(--cl-surface-2);
+            color: var(--cl-faint);
+        }
+        .product-photo .cl-icon { width: 34px; height: 34px; }
+        span.product-photo { aspect-ratio: auto; height: 88px; background: linear-gradient(135deg, var(--cl-accent-soft), var(--cl-surface-2)); color: var(--cl-accent); }
+        span.product-photo .cl-icon { width: 28px; height: 28px; opacity: .6; }
+        .product-details { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px 16px; }
+        .product-details h3 { margin: 0; overflow-wrap: anywhere; }
+        .product-variant { margin: 0; color: var(--cl-muted); font-size: .88rem; }
+        .product-price { margin: 6px 0 0; color: var(--cl-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+        .product-empty { padding: 36px 16px; }
+        .choice-list { display: grid; gap: 8px; margin: 0 0 16px; }
+        .choice {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 12px 14px;
+            border: 1px solid var(--cl-border-strong);
+            border-radius: var(--cl-radius);
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .choice:hover { border-color: var(--cl-border-hover); background: var(--cl-surface-2); }
+        .choice:has(input:checked) { border-color: var(--cl-accent); background: var(--cl-accent-soft); }
+        .field-group { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
+        .field-group .cl-field { margin: 0; }
+    </style>
 </head>
-<body class="bg-body-tertiary">
+<body<?= $embedded ? ' class="cl-embedded"' : '' ?>>
     <?php if (!$embedded): ?>
         <?php include __DIR__ . '/pos_nav.php'; ?>
     <?php endif; ?>
-    <?php $categoryListUrl = $inventoryMode ? 'pcat.php?view=inventory' . ($embedded ? '&amp;embedded=1' : '') : 'pcat.php'; ?>
-
-    <main class="<?php echo $embedded ? '' : 'app-main'; ?>">
-        <div class="container-fluid py-4 px-3 px-lg-4">
-            <nav aria-label="breadcrumb">
-                <ol class="breadcrumb small mb-2">
-                    <?php if (!$inventoryMode): ?>
-                        <li class="breadcrumb-item"><a href="/cl-test/postest/settings.php">Settings</a></li>
-                    <?php endif; ?>
-                    <li class="breadcrumb-item"><a href="<?= $categoryListUrl ?>">Product Categories</a></li>
-                    <li class="breadcrumb-item active" aria-current="page"><?= e($category['ptc-Category']) ?></li>
-                </ol>
-            </nav>
-
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-                <div>
-                    <h1 class="<?php echo $embedded ? 'h5 fw-semibold' : 'page-title'; ?> mb-1"><?= e($category['ptc-Category']) ?></h1>
-                    <p class="text-body-secondary mb-0">
-                        <?= $inventoryMode ? 'Choose a product to see its stock batches.' : 'Click a product to edit it.' ?>
-                        <span class="badge rounded-pill text-bg-light border ms-1"><?= count($products) ?> <?= count($products) === 1 ? 'product' : 'products' ?></span>
-                    </p>
-                </div>
-                <div class="d-flex flex-wrap gap-2">
-                    <?php if ($inventoryMode): ?>
-                        <a class="btn btn-outline-secondary" href="pcat.php?view=inventory<?php echo $embedded ? '&amp;embedded=1' : ''; ?>"><i class="bi bi-arrow-left me-1"></i>Product Categories</a>
-                    <?php else: ?>
-                        <a class="btn btn-outline-secondary" href="pcat.php"><i class="bi bi-arrow-left me-1"></i>Back</a>
-                        <button class="btn btn-primary" id="open-product-form" type="button" data-bs-toggle="modal" data-bs-target="#product-dialog"><i class="bi bi-plus-lg me-1"></i>Add Product</button>
-                    <?php endif; ?>
-                </div>
+    <main class="cl-main">
+        <header class="cl-page-header">
+            <div>
+                <?= clCrumbs($inventoryMode
+                    ? [['Product categories', 'pcat.php?view=inventory' . ($embedded ? '&embedded=1' : '')], [$category['ptc-Category']]]
+                    : [['Settings', '/cl-test/postest/settings.php'], ['Product categories', '/cl-test/postest/pcat.php'], [$category['ptc-Category']]]) ?>
+                <h1 class="cl-title"><?= e($category['ptc-Category']) ?></h1>
+                <p class="cl-subtitle"><?= $inventoryMode ? 'Choose a product to see its stock on hand.' : 'Choose a product to edit its price or details.' ?></p>
             </div>
-
-            <?php if ($error !== ''): ?>
-                <div class="alert alert-danger" role="alert"><i class="bi bi-exclamation-triangle me-2"></i><?= e($error) ?></div>
+            <?php if (!$inventoryMode): ?>
+                <div class="cl-page-actions">
+                    <button class="cl-btn cl-btn-primary" id="open-product-form" type="button"><?= clIcon('plus') ?>Add product</button>
+                </div>
             <?php endif; ?>
-            <?php if ($success !== ''): ?>
-                <div class="alert alert-success" role="status"><i class="bi bi-check-circle me-2"></i><?= e($success) ?></div>
-            <?php endif; ?>
+        </header>
 
-            <?php if ($products): ?>
-                <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xxl-4 g-4">
-                    <?php foreach ($products as $product): ?>
-                        <div class="col">
-                            <a
-                                href="<?= $inventoryMode
-                                    ? 'pinfo.php?pti-Id=' . rawurlencode((string)$product['pti-Id']) . '&amp;ptc-Id=' . rawurlencode((string)$categoryId) . ($embedded ? '&amp;embedded=1' : '')
-                                    : '#edit-product-dialog' ?>"
-                                class="product-card card card-hover h-100 border-0 shadow-sm text-decoration-none overflow-hidden"
-                                data-product-id="<?= e($product['pti-Id']) ?>"
-                                data-product-name="<?= e($product['pti-Name']) ?>"
-                                data-product-variant="<?= e($product['pti-Variant'] ?? '') ?>"
-                                data-product-price="<?= e($product['pti-Price']) ?>"
-                                data-is-external="<?= $product['is_external'] ? '1' : '0' ?>"
-                            >
-                                <?php if ($product['pti-Photo'] !== null && $product['pti-Photo'] !== ''): ?>
-                                    <img class="product-photo card-img-top bg-body-secondary" src="<?= e($product['pti-Photo']) ?>" alt="">
-                                <?php else: ?>
-                                    <div class="product-photo card-img-top bg-body-secondary d-flex align-items-center justify-content-center text-body-tertiary" aria-hidden="true">
-                                        <i class="bi bi-image fs-1"></i>
-                                    </div>
-                                <?php endif; ?>
-                                <div class="card-body d-flex flex-column">
-                                    <div class="d-flex align-items-start justify-content-between gap-2 mb-1">
-                                        <h3 class="h6 fw-semibold text-body mb-0"><?= e($product['pti-Name']) ?></h3>
-                                        <?php if ($product['is_external']): ?>
-                                            <span class="badge bg-secondary-subtle text-secondary-emphasis flex-shrink-0">External</span>
-                                        <?php else: ?>
-                                            <span class="badge bg-primary-subtle text-primary-emphasis flex-shrink-0">Bakeshop</span>
-                                        <?php endif; ?>
-                                    </div>
-                                    <?php if ($product['pti-Variant'] !== null && $product['pti-Variant'] !== ''): ?>
-                                        <p class="small text-body-secondary mb-2"><?= e($product['pti-Variant']) ?></p>
-                                    <?php endif; ?>
-                                    <div class="d-flex align-items-center justify-content-between mt-auto pt-2">
-                                        <span class="fs-5 fw-semibold text-body"><?= e(number_format((float)$product['pti-Price'], 2)) ?></span>
-                                        <small class="text-primary">
-                                            <?= $inventoryMode ? 'View stock' : 'Edit' ?> <i class="bi bi-chevron-right card-arrow d-inline-block"></i>
-                                        </small>
-                                    </div>
-                                </div>
-                            </a>
+        <?php if ($error !== ''): ?>
+            <p class="cl-alert cl-alert-danger" role="alert"><?= e($error) ?></p>
+        <?php endif; ?>
+        <?php if ($success !== ''): ?>
+            <p class="cl-alert cl-alert-success" role="status"><?= e($success) ?></p>
+        <?php endif; ?>
+
+        <?php if ($products): ?>
+            <div class="product-grid">
+                <?php foreach ($products as $product): ?>
+                    <a
+                        href="<?= $inventoryMode
+                            ? 'pinfo.php?pti-Id=' . rawurlencode((string)$product['pti-Id']) . '&amp;ptc-Id=' . rawurlencode((string)$categoryId) . ($embedded ? '&amp;embedded=1' : '')
+                            : '#edit-product-dialog' ?>"
+                        class="product-card"
+                        data-product-id="<?= e($product['pti-Id']) ?>"
+                        data-product-name="<?= e($product['pti-Name']) ?>"
+                        data-product-variant="<?= e($product['pti-Variant'] ?? '') ?>"
+                        data-product-price="<?= e($product['pti-Price']) ?>"
+                        data-is-external="<?= $product['is_external'] ? '1' : '0' ?>"
+                    >
+                        <?php $productPhoto = clPhotoUrl($product['pti-Photo'] ?? null); ?>
+                        <?php if ($productPhoto !== ''): ?>
+                            <img class="product-photo" src="<?= e($productPhoto) ?>" alt="" loading="lazy">
+                        <?php else: ?>
+                            <span class="product-photo" aria-hidden="true"><?= clIcon('box') ?></span>
+                        <?php endif; ?>
+                        <div class="product-details">
+                            <h3><?= e($product['pti-Name']) ?></h3>
+                            <?php if ($product['pti-Variant'] !== null && $product['pti-Variant'] !== ''): ?>
+                                <p class="product-variant"><?= e($product['pti-Variant']) ?></p>
+                            <?php endif; ?>
+                            <p class="product-price">₱<?= e(number_format((float)$product['pti-Price'], 2)) ?></p>
                         </div>
-                    <?php endforeach; ?>
-                </div>
-            <?php else: ?>
-                <div class="card border-0 shadow-sm">
-                    <div class="card-body text-center text-body-secondary py-5">
-                        <i class="bi bi-inbox fs-1 d-block mb-2"></i>No products have been added to this category yet.
-                    </div>
-                </div>
-            <?php endif; ?>
-        </div>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        <?php else: ?>
+            <div class="cl-card cl-empty product-empty"><strong>No products yet</strong>No products have been added to this category yet.</div>
+        <?php endif; ?>
     </main>
 
-    <div class="modal fade" id="product-dialog" tabindex="-1" aria-labelledby="dialog-title" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <form method="post">
-                    <div class="modal-header">
-                        <h3 class="modal-title fs-5" id="dialog-title">Add Product</h3>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <input type="hidden" name="action" value="add_product">
-                        <input type="hidden" name="ptc-Id" value="<?= e($categoryId) ?>">
-
-                        <p class="form-label mb-2">Product type</p>
-                        <div class="list-group mb-3">
-                            <label class="list-group-item list-group-item-action d-flex gap-3 py-3">
-                                <input class="form-check-input flex-shrink-0 mt-1" type="radio" name="product-source" value="bakeshop" required <?= $selectedSource === 'bakeshop' ? 'checked' : '' ?>>
-                                <span>
-                                    <span class="d-block fw-semibold">From Bakeshop</span>
-                                    <small class="text-body-secondary">Pick a recipe made by the bakeshop.</small>
-                                </span>
-                            </label>
-                            <label class="list-group-item list-group-item-action d-flex gap-3 py-3">
-                                <input class="form-check-input flex-shrink-0 mt-1" type="radio" name="product-source" value="external" required <?= $selectedSource === 'external' ? 'checked' : '' ?>>
-                                <span>
-                                    <span class="d-block fw-semibold">New External Product</span>
-                                    <small class="text-body-secondary">Type in a product bought from elsewhere.</small>
-                                </span>
-                            </label>
-                        </div>
-
-                        <div class="mb-3" id="bakeshop-fields" hidden>
-                            <label for="rec-Id" class="form-label">Product Name</label>
-                            <select id="rec-Id" class="form-select" name="rec-Id" disabled>
-                                <option value="">Choose a product</option>
-                                <?php foreach ($recipes as $recipe): ?>
-                                    <option value="<?= e($recipe['rec-Id']) ?>" <?= $selectedRecipeId === $recipe['rec-Id'] ? 'selected' : '' ?>>
-                                        <?= e($recipe['rec-Name']) ?>
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
-
-                            <label for="recvar-Id" class="form-label mt-3">Product Variant</label>
-                            <select id="recvar-Id" class="form-select" name="recvar-Id" disabled>
-                                <option value="">Choose a variant</option>
-                            </select>
-                        </div>
-                        <div class="mb-3" id="external-fields" hidden>
-                            <label for="product-name" class="form-label">Product Name</label>
-                            <input id="product-name" class="form-control" name="product-name" type="text" maxlength="50" value="<?= e($externalName) ?>" disabled>
-
-                            <label for="product-variant" class="form-label mt-3">Product Variant <span class="text-body-secondary">(optional)</span></label>
-                            <input id="product-variant" class="form-control" name="product-variant" type="text" maxlength="50" value="<?= e($externalVariant) ?>" disabled>
-                        </div>
-                        <div>
-                            <label for="price" class="form-label">Set Price</label>
-                            <input id="price" class="form-control" name="price" type="number" min="0" max="99999999.99" step="0.01" value="<?= e($productPrice) ?>" required>
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-                        <button class="btn btn-outline-secondary" id="cancel-product-form" type="button" data-bs-dismiss="modal">Cancel</button>
-                        <button class="btn btn-primary" type="submit">Save</button>
-                    </div>
-                </form>
+    <?php if (!$inventoryMode): ?>
+    <dialog class="cl-dialog" id="product-dialog" aria-labelledby="dialog-title">
+        <form method="post">
+            <input type="hidden" name="action" value="add_product">
+            <input type="hidden" name="ptc-Id" value="<?= e($categoryId) ?>">
+            <h2 id="dialog-title">Add product</h2>
+            <div class="choice-list">
+                <label class="choice">
+                    <input type="radio" name="product-source" value="bakeshop" required <?= $selectedSource === 'bakeshop' ? 'checked' : '' ?>>
+                    From Bakeshop
+                </label>
+                <label class="choice">
+                    <input type="radio" name="product-source" value="external" required <?= $selectedSource === 'external' ? 'checked' : '' ?>>
+                    New external product
+                </label>
             </div>
-        </div>
-    </div>
 
-    <div class="modal fade" id="edit-product-dialog" tabindex="-1" aria-labelledby="edit-dialog-title" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <form method="post">
-                    <div class="modal-header">
-                        <h3 class="modal-title fs-5" id="edit-dialog-title">Edit Product</h3>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <input type="hidden" name="action" value="edit_product">
-                        <input type="hidden" name="ptc-Id" value="<?= e($categoryId) ?>">
-                        <input type="hidden" id="edit-product-id" name="pti-Id" value="<?= e($editProductId) ?>">
-                        <div class="alert alert-info small py-2" id="edit-bakeshop-note" <?= $editIsExternal || !$editingProduct ? 'hidden' : '' ?>>
-                            <i class="bi bi-info-circle me-1"></i>Bakeshop products take their name and variant from the recipe. Only the price can be changed.
-                        </div>
-                        <div class="mb-3">
-                            <label for="edit-product-name" class="form-label">Product Name</label>
-                            <input
-                                id="edit-product-name"
-                                class="form-control"
-                                name="product-name"
-                                type="text"
-                                maxlength="50"
-                                value="<?= e($editProductName) ?>"
-                                <?= $editIsExternal ? 'required' : 'readonly' ?>
-                            >
-                        </div>
-                        <div class="mb-3">
-                            <label for="edit-product-variant" class="form-label">Product Variant <span class="text-body-secondary">(optional)</span></label>
-                            <input
-                                id="edit-product-variant"
-                                class="form-control"
-                                name="product-variant"
-                                type="text"
-                                maxlength="50"
-                                value="<?= e($editProductVariant) ?>"
-                                <?= $editIsExternal ? '' : 'readonly' ?>
-                            >
-                        </div>
-                        <div>
-                            <label for="edit-product-price" class="form-label">Set Price</label>
-                            <input
-                                id="edit-product-price"
-                                class="form-control"
-                                name="price"
-                                type="number"
-                                min="0"
-                                max="99999999.99"
-                                step="0.01"
-                                value="<?= e($productPrice) ?>"
-                                required
-                            >
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-                        <button class="btn btn-outline-secondary" id="cancel-edit-product" type="button" data-bs-dismiss="modal">Cancel</button>
-                        <button class="btn btn-primary" type="submit">Save</button>
-                    </div>
-                </form>
+            <div class="field-group" id="bakeshop-fields" hidden>
+                <div class="cl-field">
+                    <label for="rec-Id">Product name</label>
+                    <select id="rec-Id" name="rec-Id" disabled>
+                        <option value="">Choose a product</option>
+                        <?php foreach ($recipes as $recipe): ?>
+                            <option value="<?= e($recipe['rec-Id']) ?>" <?= $selectedRecipeId === $recipe['rec-Id'] ? 'selected' : '' ?>>
+                                <?= e($recipe['rec-Name']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="cl-field">
+                    <label for="recvar-Id">Product variant</label>
+                    <select id="recvar-Id" name="recvar-Id" disabled>
+                        <option value="">Choose a variant</option>
+                    </select>
+                </div>
             </div>
-        </div>
-    </div>
+            <div class="field-group" id="external-fields" hidden>
+                <div class="cl-field">
+                    <label for="product-name">Product name</label>
+                    <input id="product-name" name="product-name" type="text" maxlength="50" value="<?= e($externalName) ?>" disabled>
+                </div>
+                <div class="cl-field">
+                    <label for="product-variant">Product variant (optional)</label>
+                    <input id="product-variant" name="product-variant" type="text" maxlength="50" value="<?= e($externalVariant) ?>" disabled>
+                </div>
+            </div>
+            <div class="cl-field">
+                <label for="price">Set price</label>
+                <input id="price" name="price" type="number" min="0" max="99999999.99" step="0.01" value="<?= e($productPrice) ?>" required>
+            </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+            <div class="cl-dialog-actions">
+                <button class="cl-btn cl-btn-secondary" id="cancel-product-form" type="button">Cancel</button>
+                <button class="cl-btn cl-btn-primary" type="submit">Save</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog class="cl-dialog" id="edit-product-dialog" aria-labelledby="edit-dialog-title">
+        <form method="post">
+            <input type="hidden" name="action" value="edit_product">
+            <input type="hidden" name="ptc-Id" value="<?= e($categoryId) ?>">
+            <input type="hidden" id="edit-product-id" name="pti-Id" value="<?= e($editProductId) ?>">
+            <h2 id="edit-dialog-title">Edit product</h2>
+            <div class="cl-field">
+                <label for="edit-product-name">Product name</label>
+                <input
+                    id="edit-product-name"
+                    name="product-name"
+                    type="text"
+                    maxlength="50"
+                    value="<?= e($editProductName) ?>"
+                    <?= $editIsExternal ? 'required' : 'readonly' ?>
+                >
+            </div>
+            <div class="cl-field">
+                <label for="edit-product-variant">Product variant (optional)</label>
+                <input
+                    id="edit-product-variant"
+                    name="product-variant"
+                    type="text"
+                    maxlength="50"
+                    value="<?= e($editProductVariant) ?>"
+                    <?= $editIsExternal ? '' : 'readonly' ?>
+                >
+            </div>
+            <div class="cl-field">
+                <label for="edit-product-price">Set price</label>
+                <input
+                    id="edit-product-price"
+                    name="price"
+                    type="number"
+                    min="0"
+                    max="99999999.99"
+                    step="0.01"
+                    value="<?= e($productPrice) ?>"
+                    required
+                >
+            </div>
+            <div class="cl-dialog-actions">
+                <button class="cl-btn cl-btn-secondary" id="cancel-edit-product" type="button">Cancel</button>
+                <button class="cl-btn cl-btn-primary" type="submit">Save</button>
+            </div>
+        </form>
+    </dialog>
+
     <script>
-        // Bootstrap modal instances replace the old <dialog> showModal()/close() calls.
-        const dialog = bootstrap.Modal.getOrCreateInstance(document.getElementById('product-dialog'));
-        const editDialog = bootstrap.Modal.getOrCreateInstance(document.getElementById('edit-product-dialog'));
+        const dialog = document.getElementById('product-dialog');
+        const editDialog = document.getElementById('edit-product-dialog');
         const bakeshopFields = document.getElementById('bakeshop-fields');
         const externalFields = document.getElementById('external-fields');
         const recipeSelect = document.getElementById('rec-Id');
@@ -564,6 +589,9 @@ $productsQuery->close();
 
         const inventoryMode = <?= json_encode($inventoryMode) ?>;
         if (!inventoryMode) {
+            document.getElementById('open-product-form').addEventListener('click', () => dialog.showModal());
+            document.getElementById('cancel-product-form').addEventListener('click', () => dialog.close());
+            document.getElementById('cancel-edit-product').addEventListener('click', () => editDialog.close());
             document.querySelectorAll('.product-card').forEach((card) => {
                 card.addEventListener('click', (event) => {
                     event.preventDefault();
@@ -574,8 +602,7 @@ $productsQuery->close();
                     const isExternal = card.dataset.isExternal === '1';
                     document.getElementById('edit-product-name').readOnly = !isExternal;
                     document.getElementById('edit-product-variant').readOnly = !isExternal;
-                    document.getElementById('edit-bakeshop-note').hidden = isExternal;
-                    editDialog.show();
+                    editDialog.showModal();
                 });
             });
             recipeSelect.addEventListener('change', updateVariants);
@@ -591,11 +618,12 @@ $productsQuery->close();
         }
         <?php if ($error !== ''): ?>
         <?php if ($editingProduct): ?>
-        editDialog.show();
+        editDialog.showModal();
         <?php else: ?>
-        dialog.show();
+        dialog.showModal();
         <?php endif; ?>
         <?php endif; ?>
     </script>
+    <?php endif; ?>
 </body>
 </html>

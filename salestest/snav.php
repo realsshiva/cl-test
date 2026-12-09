@@ -1,29 +1,32 @@
 <?php
-// Sales sidebar. Drawn by /cl-test/invtest/app_sidebar.php (shared with the Inventory and POS sidebars).
-// Pages must load Bootstrap 5, Bootstrap Icons and /cl-test/invtest/nav.css in <head>,
-// the Bootstrap bundle JS before </body>, and wrap their content in <main class="app-main">.
-require_once __DIR__ . '/../invtest/app_sidebar.php';
+require_once __DIR__ . '/../invtest/auth.php';
+require_once __DIR__ . '/../invtest/account_menu.php';
+require_once __DIR__ . '/../assets/staff.php';
+invtestRequireStaff();
 
-// [label, href, icon, pages that should highlight this link]
-// tretail.php is the PoS-Retail list shown inside Transaction History's frame.
-appSidebarRender([
+// Sidebar for the Sales pages, drawn by clSidebar() (assets/staff.php).
+$activePage = basename($_SERVER['PHP_SELF'] ?? '');
+$salesNavItem = static fn(string $file, string $label, string $icon): array => [
+    'label' => $label,
+    'href' => '/cl-test/salestest/' . $file,
+    'icon' => $icon,
+    'active' => $file === $activePage,
+];
+
+$salesNavItems = [
+    $salesNavItem('dashboard.php', 'Dashboard', 'dashboard'),
+    $salesNavItem('sreport.php', 'Sales Report', 'chart'),
+    $salesNavItem('thistory.php', 'Transaction History', 'receipt'),
+];
+if ($_SESSION['invtest_user_role'] === 'owner') {
+    $salesNavItems[] = $salesNavItem('accmgmt.php', 'Account Management', 'users');
+}
+
+clSidebar([
     'system' => 'sales',
-    'id' => 'salesSidebar',
-    'title' => 'Bakery Sales',
-    'product' => 'Sales',
-    'icon' => 'bi-graph-up-arrow',
-    'home' => '/cl-test/salestest/dashboard.php',
-    'base' => '/cl-test/salestest/',
     'label' => 'Sales navigation',
-    'footer' => 'CakeLab Sales',
-    'current' => basename($_SERVER['PHP_SELF'] ?? ''),
-    'sections' => [
-        '' => ['links' => [
-            ['Dashboard', 'dashboard.php', 'svg:dashboard', ['dashboard.php']],
-        ]],
-        'Reports' => ['icon' => 'svg:records', 'links' => [
-            ['Sales Report', 'sreport.php', 'bi-bar-chart-line', ['sreport.php']],
-            ['Transaction History', 'thistory.php', 'bi-receipt', ['thistory.php', 'tretail.php', 'tkiosk.php', 'tb2b.php']],
-        ]],
-    ],
+    'home' => '/cl-test/salestest/dashboard.php',
+    'items' => $salesNavItems,
+    'user' => ['name' => $_SESSION['invtest_user_name'] ?? '', 'role' => $_SESSION['invtest_user_role'] ?? ''],
+    'menu' => invtestAccountMenuItems(),
 ]);

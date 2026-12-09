@@ -1,5 +1,6 @@
 <?php
-require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/pos_shift_helpers.php';
+posRequireLogin(true);
 
 final class PosVoidException extends RuntimeException
 {
@@ -56,7 +57,9 @@ function voidInsertMaster(
 	int $productId,
 	string $productName,
 	string $voidType,
-	string $reason
+	string $reason,
+	?int $shiftId,
+	?int $managerUserId
 ): int {
 	if ($unitPriceCents < 0 || $quantity < 1
 		|| $unitPriceCents > intdiv(9999999999, $quantity)) {
@@ -68,11 +71,12 @@ function voidInsertMaster(
 	$insert = $conn->prepare(
 		'INSERT INTO `m12-void_master`
 		 (`tm-ItemId`, `vm-UnitPrice`, `vm-LineTotal`, `vm-Quantity`,
-		  `vm-ProductId`, `vm-ProductName`, `vm-VoidType`, `vm-Reason`)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+		  `vm-ProductId`, `vm-ProductName`, `vm-VoidType`, `vm-Reason`,
+		  `sxm-shiftId`, `ua-managerUserId`)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
 	);
 	$insert->bind_param(
-		'issiisss',
+		'issiisssii',
 		$itemId,
 		$unitPrice,
 		$lineTotal,
@@ -80,7 +84,9 @@ function voidInsertMaster(
 		$productId,
 		$productName,
 		$voidType,
-		$reason
+		$reason,
+		$shiftId,
+		$managerUserId
 	);
 	$insert->execute();
 	$voidId = (int)$conn->insert_id;
@@ -187,7 +193,7 @@ try {
 		}
 		$transactionQuery = $conn->prepare(
 			'SELECT `tm-InvoiceNo`, `tm-Status`
-			 FROM `m11.1-transaction_master`
+			 FROM `m11.1-transaction_master2`
 			 WHERE `tm-TransactionId` = ?'
 		);
 		$transactionQuery->bind_param('i', $transactionId);
@@ -202,7 +208,7 @@ try {
 			'SELECT oi.`oi-OrderId`, oi.`oi-ProductName`, oi.`oi-Quantity`,
 			        oi.`oi-UnitPrice`, oi.`oi-LineTotal`,
 			        COALESCE(SUM(vm.`vm-Quantity`), 0) AS `voidedQuantity`
-			 FROM `m11.2-order_items` oi
+			 FROM `m11.2-order_items2` oi
 			 LEFT JOIN `m12-void_master` vm ON vm.`tm-ItemId` = oi.`oi-OrderId`
 			 WHERE oi.`tm-TransactionId` = ?
 			 GROUP BY oi.`oi-OrderId`, oi.`oi-ProductName`, oi.`oi-Quantity`,
@@ -247,8 +253,23 @@ try {
 	if (!is_array($payload)) {
 		throw new PosVoidException('The void request is invalid.', 400);
 	}
+	$submittedToken = $payload['csrfToken'] ?? '';
+	if (!is_string($submittedToken) || !hash_equals(posCsrfToken(), $submittedToken)) {
+		throw new PosVoidException('This request expired. Reload the page and try again.', 403);
+	}
 	$action = $payload['action'] ?? '';
 	if ($action === 'pre_checkout') {
+		if (posIsOwner()) {
+			throw new PosVoidException('The Owner account cannot record pre-checkout cart voids.', 403);
+		}
+		$voidShiftId = posRequireActiveShift(true);
+		$managerUserId = posManagerAccountId(
+			$payload['managerUsername'] ?? null,
+			$payload['managerPassword'] ?? null
+		);
+		if ($managerUserId === null) {
+			throw new PosVoidException('Valid active Retail Manager credentials are required to approve a pre-checkout void.', 403);
+		}
 		$cart = $payload['cart'] ?? null;
 		$reason = $payload['reason'] ?? '';
 		if (!is_array($cart) || !array_is_list($cart) || count($cart) < 1 || count($cart) > 100) {
@@ -273,6 +294,20 @@ try {
 
 		$conn->begin_transaction();
 		$transactionStarted = true;
+		$shiftGuard = $conn->prepare(
+			'SELECT `sxm-shiftId` FROM `m16_shift_xmaster`
+			 WHERE `sxm-shiftId` = ? AND `ua-userID` = ?
+			   AND LOWER(`sxm-status`) = \'open\'
+			 FOR UPDATE'
+		);
+		$actorUserId = (int)$_SESSION['pos_user_id'];
+		$shiftGuard->bind_param('ii', $voidShiftId, $actorUserId);
+		$shiftGuard->execute();
+		$activeShift = $shiftGuard->get_result()->fetch_assoc();
+		$shiftGuard->close();
+		if (!$activeShift) {
+			throw new PosVoidException('The cashier shift has closed. Reload the counter before recording a void.', 409);
+		}
 		$products = [];
 		$productQuery = $conn->prepare(
 			'SELECT `pti-Name`, `pti-Variant`, `pti-Price`
@@ -312,7 +347,9 @@ try {
 				$item['productId'],
 				$product['name'],
 				$voidType,
-				$reason
+				$reason,
+				$voidShiftId,
+				$managerUserId
 			);
 		}
 		$conn->commit();
@@ -322,6 +359,13 @@ try {
 
 	if ($action !== 'post_checkout') {
 		throw new PosVoidException('Choose a valid void action.');
+	}
+	$actorShiftId = posIsOwner() ? null : posRequireActiveShift(true);
+	$managerUserId = posIsOwner()
+		? (int)($_SESSION['pos_user_id'] ?? 0)
+		: posManagerAccountId($payload['managerUsername'] ?? null, $payload['managerPassword'] ?? null);
+	if ($managerUserId === null || $managerUserId < 1) {
+		throw new PosVoidException('Valid active Retail Manager credentials are required to approve a post-checkout void.', 403);
 	}
 	$transactionId = voidInteger($payload['transactionId'] ?? null, 'Transaction ID', 1);
 	$reasonInput = $payload['reason'] ?? null;
@@ -358,10 +402,28 @@ try {
 
 	$conn->begin_transaction();
 	$transactionStarted = true;
+	if ($actorShiftId !== null) {
+		$shiftGuard = $conn->prepare(
+			'SELECT `sxm-shiftId` FROM `m16_shift_xmaster`
+			 WHERE `sxm-shiftId` = ? AND `ua-userID` = ?
+			   AND LOWER(`sxm-status`) = \'open\'
+			 FOR UPDATE'
+		);
+		$actorUserId = (int)$_SESSION['pos_user_id'];
+		$shiftGuard->bind_param('ii', $actorShiftId, $actorUserId);
+		$shiftGuard->execute();
+		$activeShift = $shiftGuard->get_result()->fetch_assoc();
+		$shiftGuard->close();
+		if (!$activeShift) {
+			throw new PosVoidException('The cashier shift has closed. Reload the counter before recording a void.', 409);
+		}
+	}
 	$transactionQuery = $conn->prepare(
-		'SELECT `tm-Status`
-		 FROM `m11.1-transaction_master`
-		 WHERE `tm-TransactionId` = ?
+		'SELECT t.`tm-Status`, t.`sxm-shiftId`, t.`tm-PaymentMode`,
+		        shift.`dzm-zReportID`
+		 FROM `m11.1-transaction_master2` t
+		 LEFT JOIN `m16_shift_xmaster` shift ON shift.`sxm-shiftId` = t.`sxm-shiftId`
+		 WHERE t.`tm-TransactionId` = ?
 		 FOR UPDATE'
 	);
 	$transactionQuery->bind_param('i', $transactionId);
@@ -374,11 +436,14 @@ try {
 	if ($transaction['tm-Status'] !== 'Completed') {
 		throw new PosVoidException('Only completed transactions can be voided.', 409);
 	}
+	if ($transaction['dzm-zReportID'] !== null) {
+		throw new PosVoidException('This transaction belongs to a finalized Z-report and can no longer be voided.', 409);
+	}
 
 	$orderQuery = $conn->prepare(
 		'SELECT `oi-OrderId`, `oi-ProductId`, `oi-ProductName`, `oi-Quantity`,
 		        `oi-UnitPrice`, `oi-StockAllocations`
-		 FROM `m11.2-order_items`
+		 FROM `m11.2-order_items2`
 		 WHERE `tm-TransactionId` = ?
 		 ORDER BY `oi-OrderId`
 		 FOR UPDATE'
@@ -394,6 +459,15 @@ try {
 	$orderQuery->close();
 	if (!$orderItems) {
 		throw new PosVoidException('The transaction has no items to void.', 409);
+	}
+	$cashVoidCents = 0;
+	if ($transaction['tm-PaymentMode'] === 'Cash') {
+		foreach ($requestedItems as $itemId => $quantities) {
+			if (isset($orderItems[$itemId])) {
+				$cashVoidCents += voidMoneyToCents($orderItems[$itemId]['oi-UnitPrice'])
+					* ($quantities['restock'] + $quantities['waste']);
+			}
+		}
 	}
 
 	$voidedQuantityQuery = $conn->prepare(
@@ -435,7 +509,9 @@ try {
 			(int)$item['oi-ProductId'],
 			(string)$item['oi-ProductName'],
 			'Post-Checkout',
-			$reason
+			$reason,
+			$transaction['sxm-shiftId'] === null ? null : (int)$transaction['sxm-shiftId'],
+			$managerUserId
 		);
 		$slices = voidAllocationSlices(
 			$item['oi-StockAllocations'] === null ? null : (string)$item['oi-StockAllocations'],
@@ -447,12 +523,16 @@ try {
 
 		if ($slices === null) {
 			$stockInsert = $conn->prepare(
-				'INSERT INTO `m10.2-product_stock` (`pti-Id`, `pts-Quantity`, `pts-Expiry`)
-				 VALUES (?, ?, NULL)'
+				'INSERT INTO `m10.2-product_stock`
+				 (`pti-Id`, `sxm-shiftId`, `ua-managerUserId`, `pts-Quantity`, `pts-Expiry`)
+				 VALUES (?, ?, ?, ?, NULL)'
 			);
 			$productId = (int)$item['oi-ProductId'];
 			$restockQuantity = $quantities['restock'];
-			$stockInsert->bind_param('ii', $productId, $restockQuantity);
+			$restockShiftId = $transaction['sxm-shiftId'] === null
+				? null
+				: (int)$transaction['sxm-shiftId'];
+			$stockInsert->bind_param('iiii', $productId, $restockShiftId, $managerUserId, $restockQuantity);
 			$stockInsert->execute();
 			$stockId = (int)$conn->insert_id;
 			$stockInsert->close();
@@ -508,7 +588,7 @@ try {
 
 	$voidedOrderStatus = 'Voided Order';
 	$statusUpdate = $conn->prepare(
-		'UPDATE `m11.1-transaction_master`
+		'UPDATE `m11.1-transaction_master2`
 		 SET `tm-Status` = ?
 		 WHERE `tm-TransactionId` = ? AND `tm-Status` = ?'
 	);
@@ -519,6 +599,23 @@ try {
 		throw new PosVoidException('The transaction status changed before the void was saved.', 409);
 	}
 	$statusUpdate->close();
+	if ($cashVoidCents > 0 && $transaction['sxm-shiftId'] !== null) {
+		$cashVoidAmount = voidCentsToDecimal($cashVoidCents);
+		$shiftCashUpdate = $conn->prepare(
+			'UPDATE `m16_shift_xmaster`
+			 SET `sxm-cashExpected` = `sxm-cashExpected` - ?,
+			     `sxm-cashVariance` = CASE
+			         WHEN LOWER(`sxm-status`) = \'closed\'
+			         THEN `sxm-cashCounted` - (`sxm-cashExpected` - ?)
+			         ELSE `sxm-cashVariance`
+			     END
+			 WHERE `sxm-shiftId` = ?'
+		);
+		$transactionShiftId = (int)$transaction['sxm-shiftId'];
+		$shiftCashUpdate->bind_param('ssi', $cashVoidAmount, $cashVoidAmount, $transactionShiftId);
+		$shiftCashUpdate->execute();
+		$shiftCashUpdate->close();
+	}
 
 	$conn->commit();
 	$transactionStarted = false;

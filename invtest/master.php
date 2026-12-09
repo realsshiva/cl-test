@@ -1,7 +1,11 @@
 <?php
+require_once __DIR__ . '/auth.php';
+invtestRequireLogin();
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/history_log.php';
 
 $ingmasterId = isset($_GET['ingmaster-Id']) ? $_GET['ingmaster-Id'] : '';
+$canManageInventory = invtestCanManageInventory();
 
 function toBaseQuantity(float $quantity, string $unit): float
 {
@@ -84,18 +88,19 @@ function convertQuantityToBatchUnit(float $quantity, string $fromUnit, string $b
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    invtestRequireStaff();
     if ($_POST['action'] === 'stock_in' && $ingmasterId !== '') {
         $brand = trim($_POST['ing-Brand'] ?? '');
-        $batch = trim($_POST['ing-BatchCode'] ?? '');
         $unit = trim($_POST['ing-UnitType'] ?? '');
         $qty = trim($_POST['ing-StockQty'] ?? '');
         $price = trim($_POST['ing-Price'] ?? '');
         $expiry = trim($_POST['ing-ExpiryDate'] ?? '');
 
-        if ($brand !== '' && $batch !== '' && $unit !== '' && $qty !== '' && $expiry !== '') {
-            $insert = $conn->prepare('INSERT INTO `m111-ingredient_item` (`ingmaster-Id`,`ing-BatchCode`,`ing-Brand`,`ing-UnitType`,`ing-OriginalQty`,`ing-StockQty`,`ing-Price`,`ing-ExpiryDate`) VALUES (?,?,?,?,?,?,?,?)');
-            $insert->bind_param('ssssddds', $ingmasterId, $batch, $brand, $unit, $qty, $qty, $price, $expiry);
+        if ($brand !== '' && $unit !== '' && $qty !== '' && $expiry !== '') {
+            $insert = $conn->prepare('INSERT INTO `m111-ingredient_item` (`ingmaster-Id`,`ing-Brand`,`ing-UnitType`,`ing-OriginalQty`,`ing-StockQty`,`ing-Price`,`ing-ExpiryDate`) VALUES (?,?,?,?,?,?,?)');
+            $insert->bind_param('sssddds', $ingmasterId, $brand, $unit, $qty, $qty, $price, $expiry);
             $insert->execute();
+            recordHistory($conn, (int)$conn->insert_id, null, null, null, 'Stock In Ingredients', 'Raw Ingredients');
             $insert->close();
         }
     }
@@ -117,6 +122,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 $update = $conn->prepare('UPDATE `m111-ingredient_item` SET `ing-StockQty` = ? WHERE `ing-Id` = ?');
                 $update->bind_param('di', $updatedQty, $stockId);
                 $update->execute();
+                if ($update->affected_rows > 0) {
+                    recordHistory($conn, (int)$stockId, null, null, null, 'Stock Out Ingredients', 'Raw Ingredients');
+                }
                 $update->close();
 
                 // Future feature: insert waste log here when the item is removed from stock
@@ -149,6 +157,17 @@ if ($ingmasterId !== '') {
     $stmt->close();
 }
 
+// Category name for the breadcrumb trail.
+$masterCategoryName = '';
+if ($masterCategory !== '' && $masterCategory !== null) {
+    $stmt = $conn->prepare('SELECT `ingcat-Name` FROM `m1-ingredient_category` WHERE `ingcat-Id` = ? LIMIT 1');
+    $stmt->bind_param('s', $masterCategory);
+    $stmt->execute();
+    $stmt->bind_result($masterCategoryName);
+    $stmt->fetch();
+    $stmt->close();
+}
+
 $activeItems = [];
 $totalBase = 0.0;
 $status = 'Out Of Stock';
@@ -157,7 +176,7 @@ $summaryTotal = '0';
 
 if ($ingmasterId !== '' && $masterName !== '') {
     $today = new DateTimeImmutable('today');
-    $query = $conn->prepare('SELECT `ing-Id`,`ing-BatchCode`,`ing-Brand`,`ing-UnitType`,`ing-StockQty`,`ing-Price`,`ing-ExpiryDate` FROM `m111-ingredient_item` WHERE `ingmaster-Id` = ? AND `ing-StockQty` > 0 AND `ing-ExpiryDate` > CURDATE() ORDER BY `ing-ExpiryDate` ASC');
+    $query = $conn->prepare('SELECT `ing-Id`,`ing-Brand`,`ing-UnitType`,`ing-StockQty`,`ing-Price`,`ing-ExpiryDate` FROM `m111-ingredient_item` WHERE `ingmaster-Id` = ? AND `ing-StockQty` > 0 AND `ing-ExpiryDate` > CURDATE() ORDER BY `ing-ExpiryDate` ASC');
     $query->bind_param('s', $ingmasterId);
     $query->execute();
     $result = $query->get_result();
@@ -180,7 +199,6 @@ if ($ingmasterId !== '' && $masterName !== '') {
 
         $activeItems[] = [
             'id' => $row['ing-Id'],
-            'batch' => $row['ing-BatchCode'],
             'brand' => $row['ing-Brand'],
             'unit' => $row['ing-UnitType'],
             'qty' => $row['ing-StockQty'],
@@ -202,288 +220,175 @@ if ($ingmasterId !== '' && $masterName !== '') {
         $status = 'OK';
     }
 }
+
+$rowsPerPage = 10;
+$requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT);
+$currentPage = $requestedPage !== false && $requestedPage > 0 ? $requestedPage : 1;
+$totalRows = count($activeItems);
+$totalPages = max(1, (int)ceil($totalRows / $rowsPerPage));
+$currentPage = min($currentPage, $totalPages);
+$pageItems = array_slice($activeItems, ($currentPage - 1) * $rowsPerPage, $rowsPerPage);
 ?>
-<?php
-// View helpers for the status widget (presentation only)
-$statusStyles = [
-    'OK' => ['text-bg-success', 'bi-check-circle', 'bg-success-subtle text-success-emphasis'],
-    'Low' => ['text-bg-warning', 'bi-exclamation-triangle', 'bg-warning-subtle text-warning-emphasis'],
-    'Out Of Stock' => ['text-bg-danger', 'bi-x-octagon', 'bg-danger-subtle text-danger-emphasis'],
-];
-[$statusBadge, $statusIcon, $statusTile] = $statusStyles[$status] ?? ['text-bg-secondary', 'bi-question-circle', 'bg-secondary-subtle text-secondary-emphasis'];
-?>
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?php echo htmlspecialchars($masterName ?: 'ingmaster-Id', ENT_QUOTES, 'UTF-8'); ?></title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="/cl-test/invtest/nav.css">
-    <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+    <title><?php echo htmlspecialchars($masterName ?: 'ingmaster-Id', ENT_QUOTES, 'UTF-8'); ?> · CakeLab Inventory</title>
+    <?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
+    <style>
+        .cl-table .cl-num { text-align: right; }
+        .summary { margin-bottom: 24px; }
+        .summary .cl-kpi-value { font-size: 1.5rem; }
+        .summary .cl-kpi-value .cl-tag { font-size: .9rem; padding: 5px 12px; letter-spacing: 0; }
+        .pagination { display: flex; justify-content: center; align-items: center; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--cl-border); color: var(--cl-muted); font-size: .9rem; }
+        .dialog-title { margin: 0 0 16px; }
+        .available-value { min-height: 38px; padding: 8px 11px; border: 1px solid var(--cl-border); border-radius: 10px; background: var(--cl-surface-2); color: var(--cl-text-2); }
+    </style>
 </head>
-<body class="bg-body-tertiary">
+<body>
     <?php include 'nav.php'; ?>
-
-    <main class="app-main">
-        <div class="container-fluid py-4 px-3 px-lg-4">
-
-            <nav aria-label="breadcrumb">
-                <ol class="breadcrumb small mb-2">
-                    <li class="breadcrumb-item"><a href="/cl-test/invtest/category.php">Raw Ingredients</a></li>
-                    <?php if ($masterCategory): ?>
-                        <li class="breadcrumb-item"><a href="/cl-test/invtest/item.php?ingcat-Id=<?php echo urlencode($masterCategory); ?>"><?php echo htmlspecialchars($masterCategory, ENT_QUOTES, 'UTF-8'); ?></a></li>
-                    <?php endif; ?>
-                    <li class="breadcrumb-item active" aria-current="page"><?php echo htmlspecialchars($masterName ?: 'Master Item', ENT_QUOTES, 'UTF-8'); ?></li>
-                </ol>
-            </nav>
-
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-                <div>
-                    <h1 class="page-title mb-1"><?php echo htmlspecialchars($masterName ?: 'Master Item', ENT_QUOTES, 'UTF-8'); ?></h1>
-                    <div class="text-body-secondary small"><?php echo $masterCategory ? 'Category ID: ' . htmlspecialchars($masterCategory, ENT_QUOTES, 'UTF-8') : ''; ?></div>
-                </div>
-                <a class="btn btn-outline-secondary" href="/cl-test/invtest/item.php?ingcat-Id=<?php echo urlencode($masterCategory); ?>">
-                    <i class="bi bi-arrow-left me-1"></i>Back to item
-                </a>
+    <main class="cl-main">
+        <header class="cl-page-header">
+            <div>
+                <?= clCrumbs([
+                    ['Raw Ingredients', '/cl-test/invtest/category.php'],
+                    [$masterCategoryName ?: (string) $masterCategory, '/cl-test/invtest/item.php?ingcat-Id=' . urlencode((string) $masterCategory)],
+                    [$masterName ?: 'Master Item'],
+                ]) ?>
+                <h1 class="cl-title"><?php echo htmlspecialchars($masterName ?: 'Master Item', ENT_QUOTES, 'UTF-8'); ?></h1>
+                <p class="cl-subtitle">Stock batches of this ingredient by brand, with price and expiry.</p>
             </div>
+        </header>
 
-            <!-- Summary widgets -->
-            <div class="row row-cols-1 row-cols-sm-3 g-3 mb-4">
-                <div class="col">
-                    <div class="card h-100 border-0 shadow-sm">
-                        <div class="card-body d-flex align-items-center gap-3">
-                            <span class="icon-tile bg-primary-subtle text-primary-emphasis"><i class="bi bi-boxes"></i></span>
-                            <div>
-                                <div class="stat-label">Total stock</div>
-                                <div class="stat-value"><?php echo htmlspecialchars($summaryTotal, ENT_QUOTES, 'UTF-8'); ?></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col">
-                    <div class="card h-100 border-0 shadow-sm">
-                        <div class="card-body d-flex align-items-center gap-3">
-                            <span class="icon-tile bg-info-subtle text-info-emphasis"><i class="bi bi-rulers"></i></span>
-                            <div>
-                                <div class="stat-label">Unit type</div>
-                                <div class="stat-value"><?php echo htmlspecialchars($masterUnitType ?: '-', ENT_QUOTES, 'UTF-8'); ?></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col">
-                    <div class="card h-100 border-0 shadow-sm">
-                        <div class="card-body d-flex align-items-center gap-3">
-                            <span class="icon-tile <?php echo $statusTile; ?>"><i class="bi <?php echo $statusIcon; ?>"></i></span>
-                            <div>
-                                <div class="stat-label">Status</div>
-                                <span class="badge rounded-pill fs-6 fw-semibold <?php echo $statusBadge; ?>"><?php echo htmlspecialchars($status, ENT_QUOTES, 'UTF-8'); ?></span>
-                            </div>
-                        </div>
-                    </div>
+        <?php $statusTone = ['OK' => 'cl-tag-success', 'Low' => 'cl-tag-warning'][$status] ?? 'cl-tag-danger'; ?>
+        <div class="summary cl-grid cl-grid-3">
+            <div class="cl-kpi">
+                <p class="cl-kpi-label">Total stock</p>
+                <p class="cl-kpi-value"><?php echo htmlspecialchars($summaryTotal, ENT_QUOTES, 'UTF-8'); ?></p>
+                <span class="cl-kpi-icon"><?= clIcon('box') ?></span>
+            </div>
+            <div class="cl-kpi">
+                <p class="cl-kpi-label">Unit type</p>
+                <p class="cl-kpi-value"><?php echo htmlspecialchars($masterUnitType ?: '-', ENT_QUOTES, 'UTF-8'); ?></p>
+                <span class="cl-kpi-icon"><?= clIcon('switch') ?></span>
+            </div>
+            <div class="cl-kpi">
+                <p class="cl-kpi-label">Status</p>
+                <p class="cl-kpi-value"><span class="cl-tag <?= $statusTone ?>"><?php echo htmlspecialchars($status, ENT_QUOTES, 'UTF-8'); ?></span></p>
+                <span class="cl-kpi-icon"><?= clIcon('chart') ?></span>
+            </div>
+        </div>
+
+        <section class="cl-card cl-card-flush">
+            <div class="cl-card-header">
+                <h2 class="cl-card-title">Product stock list</h2>
+                <div class="cl-row">
+                    <button class="cl-btn cl-btn-primary" type="button" id="openStockIn" <?= $canManageInventory ? '' : 'disabled title="Only owners and admins can stock in ingredients."' ?>><?= clIcon('plus') ?> Stock in</button>
+                    <button class="cl-btn cl-btn-secondary" type="button" id="openStockOut" <?= $canManageInventory ? '' : 'disabled title="Only owners and admins can stock out ingredients."' ?>>Stock out</button>
                 </div>
             </div>
 
-            <!-- Stock list -->
-            <div class="card border-0 shadow-sm">
-                <div class="card-header bg-body border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2 py-3">
-                    <h2 class="h6 fw-semibold mb-0">Product Stock List</h2>
-                    <div class="d-flex gap-2">
-                        <button type="button" class="btn btn-success btn-sm" id="openStockIn" data-bs-toggle="modal" data-bs-target="#stockInModal">
-                            <i class="bi bi-box-arrow-in-down me-1"></i>Stock In
-                        </button>
-                        <button type="button" class="btn btn-outline-danger btn-sm" id="openStockOut" data-bs-toggle="modal" data-bs-target="#stockOutModal">
-                            <i class="bi bi-box-arrow-up me-1"></i>Stock Out
-                        </button>
-                    </div>
-                </div>
-
-                <?php if ($ingmasterId === '' || $masterName === ''): ?>
-                    <div class="card-body">
-                        <div class="alert alert-warning mb-0" role="alert"><i class="bi bi-exclamation-triangle me-2"></i>Invalid item selected.</div>
-                    </div>
-                <?php else: ?>
-                    <div class="table-responsive">
-                        <table class="table table-hover table-striped align-middle text-nowrap mb-0">
-                            <thead class="table-light">
-                                <tr>
-                                    <th scope="col" class="ps-3">Brand</th>
-                                    <th scope="col">Batch</th>
-                                    <th scope="col" class="text-end">Qty</th>
-                                    <th scope="col" class="text-end">Price</th>
-                                    <th scope="col">Expiry</th>
-                                    <th scope="col">Condition</th>
-                                    <th scope="col" class="text-end pe-3">Action</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php if (count($activeItems) === 0): ?>
+            <?php if ($ingmasterId === '' || $masterName === ''): ?>
+                <div class="cl-card-body"><p class="cl-alert cl-alert-danger" style="margin:0">Invalid item selected.</p></div>
+            <?php else: ?>
+                <div class="cl-table-wrap">
+                    <table class="cl-table">
+                        <thead>
+                            <tr>
+                                <th>Brand</th>
+                                <th class="cl-num">Qty</th>
+                                <th class="cl-num">Price</th>
+                                <th>Expiry</th>
+                                <th>Condition</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php if (count($activeItems) === 0): ?>
+                                <tr><td colspan="6" class="cl-empty"><strong>No active stock</strong>No active stock for this item.</td></tr>
+                            <?php else: ?>
+                                <?php foreach ($pageItems as $item): ?>
                                     <tr>
-                                        <td colspan="7" class="text-center text-body-secondary py-5">
-                                            <i class="bi bi-inbox fs-2 d-block mb-1"></i>No active stock batches for this item.
+                                        <td class="cl-strong"><?php echo htmlspecialchars($item['brand'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                        <td class="cl-num"><?php echo htmlspecialchars($item['qty'] . ' ' . $item['unit'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                        <td class="cl-num"><?php echo htmlspecialchars(number_format((float)$item['price'], 2), ENT_QUOTES, 'UTF-8'); ?></td>
+                                        <td><?php echo htmlspecialchars($item['expiry'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                        <td>
+                                            <span class="cl-tag <?php echo $item['condition'] === 'near-expiry' ? 'cl-tag-warning' : 'cl-tag-success'; ?>"><?php echo htmlspecialchars($item['condition'], ENT_QUOTES, 'UTF-8'); ?></span>
+                                        </td>
+                                        <td>
+                                            <button class="cl-btn cl-btn-secondary cl-btn-sm edit-row" type="button"
+                                                <?= $canManageInventory ? '' : 'disabled title="Only owners and admins can edit ingredient stock."' ?>
+                                                data-stock-id="<?php echo (int)$item['id']; ?>"
+                                                data-brand="<?php echo htmlspecialchars($item['brand'], ENT_QUOTES, 'UTF-8'); ?>"
+                                                data-qty="<?php echo htmlspecialchars($item['qty'], ENT_QUOTES, 'UTF-8'); ?>"
+                                                data-unit="<?php echo htmlspecialchars($item['unit'], ENT_QUOTES, 'UTF-8'); ?>"
+                                            >Edit</button>
                                         </td>
                                     </tr>
-                                <?php else: ?>
-                                    <?php foreach ($activeItems as $item): ?>
-                                        <tr>
-                                            <td class="ps-3 fw-medium"><?php echo htmlspecialchars($item['brand'], ENT_QUOTES, 'UTF-8'); ?></td>
-                                            <td><code class="text-body"><?php echo htmlspecialchars($item['batch'], ENT_QUOTES, 'UTF-8'); ?></code></td>
-                                            <td class="text-end"><?php echo htmlspecialchars($item['qty'] . ' ' . $item['unit'], ENT_QUOTES, 'UTF-8'); ?></td>
-                                            <td class="text-end"><?php echo htmlspecialchars(number_format((float)$item['price'], 2), ENT_QUOTES, 'UTF-8'); ?></td>
-                                            <td><?php echo htmlspecialchars($item['expiry'], ENT_QUOTES, 'UTF-8'); ?></td>
-                                            <td>
-                                                <?php if ($item['condition'] === 'near-expiry'): ?>
-                                                    <span class="badge rounded-pill text-bg-warning"><i class="bi bi-hourglass-split me-1"></i><?php echo htmlspecialchars($item['condition'], ENT_QUOTES, 'UTF-8'); ?></span>
-                                                <?php else: ?>
-                                                    <span class="badge rounded-pill text-bg-success"><i class="bi bi-check2 me-1"></i><?php echo htmlspecialchars($item['condition'], ENT_QUOTES, 'UTF-8'); ?></span>
-                                                <?php endif; ?>
-                                            </td>
-                                            <td class="text-end pe-3">
-                                                <button class="btn btn-outline-secondary btn-sm edit-row" type="button"
-                                                    data-bs-toggle="modal" data-bs-target="#stockOutModal"
-                                                    data-stock-id="<?php echo (int)$item['id']; ?>"
-                                                    data-brand="<?php echo htmlspecialchars($item['brand'], ENT_QUOTES, 'UTF-8'); ?>"
-                                                    data-batch="<?php echo htmlspecialchars($item['batch'], ENT_QUOTES, 'UTF-8'); ?>"
-                                                    data-qty="<?php echo htmlspecialchars($item['qty'], ENT_QUOTES, 'UTF-8'); ?>"
-                                                    data-unit="<?php echo htmlspecialchars($item['unit'], ENT_QUOTES, 'UTF-8'); ?>"
-                                                ><i class="bi bi-pencil-square me-1"></i>Edit</button>
-                                            </td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                <?php endif; ?>
-                            </tbody>
-                        </table>
-                    </div>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <?php if ($totalPages > 1): ?>
+                    <nav class="pagination" aria-label="Stock list pagination">
+                        <?php if ($currentPage > 1): ?>
+                            <a class="cl-btn cl-btn-secondary cl-btn-sm" href="/cl-test/invtest/master.php?ingmaster-Id=<?= rawurlencode($ingmasterId) ?>&amp;page=<?= $currentPage - 1 ?>">Previous</a>
+                        <?php endif; ?>
+                        <span>Page <?= $currentPage ?> of <?= $totalPages ?></span>
+                        <?php if ($currentPage < $totalPages): ?>
+                            <a class="cl-btn cl-btn-secondary cl-btn-sm" href="/cl-test/invtest/master.php?ingmaster-Id=<?= rawurlencode($ingmasterId) ?>&amp;page=<?= $currentPage + 1 ?>">Next</a>
+                        <?php endif; ?>
+                    </nav>
                 <?php endif; ?>
-            </div>
-
-        </div>
+            <?php endif; ?>
+        </section>
     </main>
 
-    <!-- Stock In modal -->
-    <div class="modal fade" id="stockInModal" tabindex="-1" aria-labelledby="stockInModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <form method="post" action="/cl-test/invtest/master.php?ingmaster-Id=<?php echo urlencode($ingmasterId); ?>">
-                    <input type="hidden" name="action" value="stock_in">
-                    <div class="modal-header">
-                        <h2 class="modal-title fs-5" id="stockInModalLabel"><i class="bi bi-box-arrow-in-down text-success me-2"></i>Stock In</h2>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label for="stockBrand" class="form-label">Brand</label>
-                                <input id="stockBrand" name="ing-Brand" type="text" class="form-control" required>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="stockBatch" class="form-label">Batch</label>
-                                <input id="stockBatch" name="ing-BatchCode" type="text" class="form-control" required>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="stockQty" class="form-label">Quantity</label>
-                                <input id="stockQty" name="ing-StockQty" type="number" step="0.01" class="form-control" required>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="stockUnit" class="form-label">Unit Type</label>
-                                <select id="stockUnit" name="ing-UnitType" class="form-select" required>
-                                    <option value="g">g</option>
-                                    <option value="kg">kg</option>
-                                    <option value="mL">mL</option>
-                                    <option value="L">L</option>
-                                    <option value="pcs">pcs</option>
-                                </select>
-                            </div>
-                            <div class="col-md-4">
-                                <label for="stockPrice" class="form-label">Price</label>
-                                <input id="stockPrice" name="ing-Price" type="number" step="0.01" class="form-control" required>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="stockExpiry" class="form-label">Expiry Date</label>
-                                <input id="stockExpiry" name="ing-ExpiryDate" type="date" class="form-control" required>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" class="btn btn-success">Add</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
+    <dialog id="stockInModal" class="cl-dialog" aria-labelledby="stockInTitle">
+        <h2 id="stockInTitle" class="dialog-title">Stock in</h2>
+        <form method="post" action="/cl-test/invtest/master.php?ingmaster-Id=<?php echo urlencode($ingmasterId); ?>">
+            <input type="hidden" name="action" value="stock_in">
+            <div class="cl-field"><label for="stockBrand">Brand</label><input id="stockBrand" name="ing-Brand" type="text" required></div>
+            <div class="cl-field"><label for="stockUnit">Unit type</label><select id="stockUnit" name="ing-UnitType" required><option value="g">g</option><option value="kg">kg</option><option value="mL">mL</option><option value="L">L</option><option value="pcs">pcs</option></select></div>
+            <div class="cl-field"><label for="stockQty">Quantity</label><input id="stockQty" name="ing-StockQty" type="number" step="0.01" required></div>
+            <div class="cl-field"><label for="stockPrice">Price</label><input id="stockPrice" name="ing-Price" type="number" step="0.01" required></div>
+            <div class="cl-field"><label for="stockExpiry">Expiry date</label><input id="stockExpiry" name="ing-ExpiryDate" type="date" required></div>
+            <div class="cl-dialog-actions"><button type="button" class="cl-btn cl-btn-secondary" data-close="stockInModal">Cancel</button><button type="submit" class="cl-btn cl-btn-primary" <?= $canManageInventory ? '' : 'disabled' ?>>Add</button></div>
+        </form>
+    </dialog>
 
-    <!-- Stock Out modal -->
-    <div class="modal fade" id="stockOutModal" tabindex="-1" aria-labelledby="stockOutModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <form method="post" action="/cl-test/invtest/master.php?ingmaster-Id=<?php echo urlencode($ingmasterId); ?>">
-                    <input type="hidden" name="action" value="stock_out">
-                    <input type="hidden" id="outStockId" name="ing-Id" value="">
-                    <div class="modal-header">
-                        <h2 class="modal-title fs-5" id="stockOutModalLabel"><i class="bi bi-box-arrow-up text-danger me-2"></i>Stock Out</h2>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label for="outBrand" class="form-label">Brand</label>
-                                <select id="outBrand" name="outBrand" class="form-select" required><option value="">Select brand</option></select>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="outBatch" class="form-label">Batch</label>
-                                <select id="outBatch" name="outBatch" class="form-select" required><option value="">Select batch</option></select>
-                            </div>
-                            <div class="col-12">
-                                <div class="d-flex align-items-center justify-content-between rounded border bg-body-tertiary px-3 py-2">
-                                    <span class="small text-body-secondary">Available</span>
-                                    <span id="outAvailable" class="fw-semibold"></span>
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="outQty" class="form-label">Quantity</label>
-                                <input id="outQty" name="outQty" type="number" step="0.01" class="form-control" required>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="outUnit" class="form-label">Unit</label>
-                                <select id="outUnit" name="outUnit" class="form-select" required>
-                                    <option value="g">g</option>
-                                    <option value="kg">kg</option>
-                                    <option value="mL">mL</option>
-                                    <option value="L">L</option>
-                                    <option value="pcs">pcs</option>
-                                </select>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="outDate" class="form-label">Date</label>
-                                <input id="outDate" name="outDate" type="date" class="form-control" required>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="outReason" class="form-label">Reason</label>
-                                <select id="outReason" name="outReason" class="form-select" required>
-                                    <option value="">Select reason</option>
-                                    <option value="Event Order">Event Order</option>
-                                    <option value="Error/Burned">Error/Burned</option>
-                                    <option value="Adjustment">Adjustment</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" class="btn btn-danger">Update</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
+    <dialog id="stockOutModal" class="cl-dialog" aria-labelledby="stockOutTitle">
+        <h2 id="stockOutTitle" class="dialog-title">Stock out</h2>
+        <form method="post" action="/cl-test/invtest/master.php?ingmaster-Id=<?php echo urlencode($ingmasterId); ?>">
+            <input type="hidden" name="action" value="stock_out">
+            <input type="hidden" id="outStockId" name="ing-Id" value="">
+            <div class="cl-field"><label for="outBrand">Brand</label><select id="outBrand" name="outBrand" required><option value="">Select brand</option></select></div>
+            <div class="cl-field"><label for="outBatch">Stock entry</label><select id="outBatch" name="outBatch" required><option value="">Select stock entry</option></select></div>
+            <div class="cl-field"><span class="cl-label">Available</span><div id="outAvailable" class="available-value"></div></div>
+            <div class="cl-field"><label for="outQty">Quantity</label><input id="outQty" name="outQty" type="number" step="0.01" required></div>
+            <div class="cl-field"><label for="outUnit">Unit</label><select id="outUnit" name="outUnit" required><option value="g">g</option><option value="kg">kg</option><option value="mL">mL</option><option value="L">L</option><option value="pcs">pcs</option></select></div>
+            <div class="cl-field"><label for="outDate">Date</label><input id="outDate" name="outDate" type="date" required></div>
+            <div class="cl-field"><label for="outReason">Reason</label><select id="outReason" name="outReason" required>
+                <option value="">Select reason</option>
+                <option value="Event Order">Event Order</option>
+                <option value="Error/Burned">Error/Burned</option>
+                <option value="Adjustment">Adjustment</option>
+            </select></div>
+            <div class="cl-dialog-actions"><button type="button" class="cl-btn cl-btn-secondary" data-close="stockOutModal">Cancel</button><button type="submit" class="cl-btn cl-btn-primary" <?= $canManageInventory ? '' : 'disabled' ?>>Update</button></div>
+        </form>
+    </dialog>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
     <script>
         const stockItems = <?php echo json_encode($activeItems, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
+        const openStockIn = document.getElementById('openStockIn');
+        const openStockOut = document.getElementById('openStockOut');
+        const stockInModal = document.getElementById('stockInModal');
         const stockOutModal = document.getElementById('stockOutModal');
+        const closeButtons = document.querySelectorAll('[data-close]');
         const outBrand = document.getElementById('outBrand');
         const outBatch = document.getElementById('outBatch');
         const outAvailable = document.getElementById('outAvailable');
@@ -494,7 +399,7 @@ $statusStyles = [
 
         function populateStockOutOptions() {
             outBrand.innerHTML = '<option value="">Select brand</option>';
-            outBatch.innerHTML = '<option value="">Select batch</option>';
+            outBatch.innerHTML = '<option value="">Select stock entry</option>';
 
             const uniqueBrands = new Set();
             stockItems.forEach(item => {
@@ -510,7 +415,7 @@ $statusStyles = [
             stockItems.forEach(item => {
                 const opt = document.createElement('option');
                 opt.value = item.id;
-                opt.textContent = item.batch + ' (' + item.brand + ')';
+                opt.textContent = item.brand + ' (' + item.qty + ' ' + item.unit + ', expires ' + item.expiry + ')';
                 opt.dataset.brand = item.brand;
                 opt.dataset.qty = item.qty;
                 opt.dataset.unit = item.unit;
@@ -552,29 +457,24 @@ $statusStyles = [
             updateStockOutDisplay();
         }
 
-        // Bootstrap opens the modal; we prepare the form just before it shows.
-        // event.relatedTarget is the button that was clicked: the header
-        // "Stock Out" button (blank form) or a row's "Edit" button (pre-filled).
-        stockOutModal.addEventListener('show.bs.modal', (event) => {
-            const trigger = event.relatedTarget;
+        openStockIn.addEventListener('click', () => stockInModal.showModal());
+        openStockOut.addEventListener('click', () => {
+            stockOutModal.showModal();
             populateStockOutOptions();
-
-            if (trigger && trigger.classList.contains('edit-row')) {
-                outBrand.value = trigger.dataset.brand;
-                filterBatchesByBrand(trigger.dataset.brand);
-                outBatch.value = trigger.dataset.stockId;
-                updateStockOutDisplay();
-            } else {
-                outStockId.value = '';
-                outBrand.value = '';
-                outBatch.value = '';
-                outAvailable.textContent = '';
-                outUnit.value = '';
-            }
-
+            outBrand.value = '';
+            outBatch.value = '';
+            outAvailable.textContent = '';
+            outUnit.value = '';
             outQty.value = '';
             outDate.value = new Date().toISOString().split('T')[0];
         });
+        closeButtons.forEach(btn => btn.addEventListener('click', () => document.getElementById(btn.dataset.close).close()));
+        // Clicking the backdrop (outside the dialog box) closes it, as the old overlay did.
+        [stockInModal, stockOutModal].forEach(dialog => dialog.addEventListener('click', (event) => {
+            const box = dialog.getBoundingClientRect();
+            const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+            if (event.target === dialog && outside) dialog.close();
+        }));
 
         outBatch.addEventListener('change', () => {
             updateStockOutDisplay();
@@ -582,6 +482,19 @@ $statusStyles = [
 
         outBrand.addEventListener('change', () => {
             filterBatchesByBrand(outBrand.value);
+        });
+
+        document.querySelectorAll('.edit-row').forEach(button => {
+            button.addEventListener('click', () => {
+                stockOutModal.showModal();
+                populateStockOutOptions();
+                outBrand.value = button.dataset.brand;
+                filterBatchesByBrand(button.dataset.brand);
+                outBatch.value = button.dataset.stockId;
+                updateStockOutDisplay();
+                outQty.value = '';
+                outDate.value = new Date().toISOString().split('T')[0];
+            });
         });
     </script>
 </body>

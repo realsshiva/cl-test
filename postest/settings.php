@@ -1,51 +1,66 @@
+<?php
+require_once __DIR__ . '/pos_auth.php';
+posRequireLogin();
+if (posIsManager()) {
+	http_response_code(403);
+	exit('Settings are unavailable to Retail Managers.');
+}
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Settings</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="/cl-test/invtest/nav.css?v=20261103">
-    <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+    <title>Settings · CakeLab POS</title>
+    <?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('pos'); ?>
+    <style>
+        .settings-cards { max-width: 760px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+        a.settings-card { display: flex; align-items: flex-start; gap: 16px; padding: 22px; }
+        a.settings-card:hover { transform: translateY(-2px); }
+        .settings-card-icon {
+            display: grid;
+            place-items: center;
+            flex: 0 0 44px;
+            width: 44px;
+            height: 44px;
+            border-radius: var(--cl-radius);
+            background: var(--cl-accent-soft);
+            color: var(--cl-accent);
+        }
+        .settings-card-icon .cl-icon { width: 22px; height: 22px; }
+        .settings-card h2 { margin: 0 0 4px; }
+        .settings-card p { margin: 0; color: var(--cl-muted); }
+        .settings-card-arrow { margin-left: auto; align-self: center; color: var(--cl-faint); }
+    </style>
 </head>
-<body class="bg-body-tertiary">
+<body>
     <?php include __DIR__ . '/pos_nav.php'; ?>
-
-    <main class="app-main">
-        <div class="container-fluid py-4 px-3 px-lg-4">
-            <h1 class="page-title mb-1">Settings</h1>
-            <p class="text-body-secondary mb-4">Manage what the POS sells and who can use it.</p>
-
-            <div class="row row-cols-1 row-cols-md-2 g-4" style="max-width: 760px">
-                <div class="col">
-                    <a class="card card-hover h-100 border-0 shadow-sm text-decoration-none" href="/cl-test/postest/pcat.php">
-                        <div class="card-body d-flex align-items-center gap-3 p-4">
-                            <span class="icon-tile bg-primary-subtle text-primary-emphasis"><i class="bi bi-tags"></i></span>
-                            <div class="flex-grow-1 min-w-0">
-                                <h2 class="h6 fw-semibold text-body mb-1">Products</h2>
-                                <small class="text-body-secondary">Manage product categories.</small>
-                            </div>
-                            <i class="bi bi-chevron-right text-body-secondary card-arrow"></i>
-                        </div>
-                    </a>
-                </div>
-                <div class="col">
-                    <a class="card card-hover h-100 border-0 shadow-sm text-decoration-none" href="/cl-test/postest/pos_account.php">
-                        <div class="card-body d-flex align-items-center gap-3 p-4">
-                            <span class="icon-tile bg-success-subtle text-success-emphasis"><i class="bi bi-people"></i></span>
-                            <div class="flex-grow-1 min-w-0">
-                                <h2 class="h6 fw-semibold text-body mb-1">Accounts</h2>
-                                <small class="text-body-secondary">Manage POS accounts.</small>
-                            </div>
-                            <i class="bi bi-chevron-right text-body-secondary card-arrow"></i>
-                        </div>
-                    </a>
-                </div>
+    <main class="cl-main">
+        <header class="cl-page-header">
+            <div>
+                <p class="cl-eyebrow">Point of Sale</p>
+                <h1 class="cl-title">Settings</h1>
+                <p class="cl-subtitle">Products and accounts used at the counter.</p>
             </div>
+        </header>
+        <div class="settings-cards cl-grid">
+            <a class="settings-card cl-card" href="/cl-test/postest/pcat.php">
+                <span class="settings-card-icon"><?= clIcon('box') ?></span>
+                <div>
+                    <h2>Products</h2>
+                    <p>Manage product categories.</p>
+                </div>
+                <?= clIcon('arrow-right', 'cl-icon settings-card-arrow') ?>
+            </a>
+            <a class="settings-card cl-card" href="/cl-test/postest/pos_account.php">
+                <span class="settings-card-icon"><?= clIcon('users') ?></span>
+                <div>
+                    <h2>Accounts</h2>
+                    <p>Manage POS accounts.</p>
+                </div>
+                <?= clIcon('arrow-right', 'cl-icon settings-card-arrow') ?>
+            </a>
         </div>
     </main>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 </body>
 </html>

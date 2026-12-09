@@ -1,39 +1,50 @@
 <?php
-// Inventory sidebar. Drawn by app_sidebar.php (shared with the POS and Sales sidebars).
-// Pages using it must load Bootstrap 5, Bootstrap Icons and nav.css in <head>,
-// the Bootstrap bundle JS before </body>, and wrap their content in <main class="app-main">.
-require_once __DIR__ . '/app_sidebar.php';
+require_once __DIR__ . '/auth.php';
+require_once __DIR__ . '/account_menu.php';
+require_once __DIR__ . '/../assets/staff.php';
+invtestRequireLogin();
 
-// [label, href, icon, pages that should highlight this link]
-// Hrefs starting with "/" are used as-is; others are relative to /cl-test/invtest/.
-appSidebarRender([
+// Sidebar for the Inventory pages, drawn by clSidebar() (assets/staff.php).
+// Pages reached from a menu entry (item list, recipe detail, queue, log) count as that entry.
+$invtestNavPage = basename((string)($_SERVER['PHP_SELF'] ?? ''));
+$invtestNavOwners = [
+    'category.php' => 'category.php', 'item.php' => 'category.php', 'master.php' => 'category.php',
+    'finishg.php' => 'finishg.php',
+    'rcategory.php' => 'rcategory.php', 'ritem.php' => 'rcategory.php', 'rmaster.php' => 'rcategory.php',
+    'prodform.php' => 'prodform.php', 'prodqueue.php' => 'prodform.php', 'prodlog.php' => 'prodform.php',
+];
+$invtestNavActive = $invtestNavOwners[$invtestNavPage] ?? $invtestNavPage;
+$invtestNavItem = static fn(string $file, string $label): array => [
+    'label' => $label,
+    'href' => '/cl-test/invtest/' . $file,
+    'active' => $file === $invtestNavActive,
+];
+
+$invtestNavItems = [
+    $invtestNavItem('dashboard.php', 'Dashboard') + ['icon' => 'dashboard'],
+    ['label' => 'Inventory', 'icon' => 'box', 'children' => [
+        $invtestNavItem('category.php', 'Raw Ingredients'),
+        $invtestNavItem('finishg.php', 'Finished Goods'),
+    ]],
+    ['label' => 'Operations', 'icon' => 'whisk', 'children' => [
+        $invtestNavItem('rcategory.php', 'Recipes'),
+        $invtestNavItem('prodform.php', 'Production'),
+    ]],
+    ['label' => 'Records', 'icon' => 'clipboard', 'children' => [
+        $invtestNavItem('dispatchlog.php', 'Dispatch Log'),
+        $invtestNavItem('waste.php', 'Waste Log'),
+        $invtestNavItem('history.php', 'History'),
+    ]],
+];
+if ($_SESSION['invtest_user_role'] === 'owner') {
+    $invtestNavItems[] = $invtestNavItem('accmgmt.php', 'Account Management') + ['icon' => 'users'];
+}
+
+clSidebar([
     'system' => 'inventory',
-    'id' => 'appSidebar',
-    'title' => 'Bakery Inventory',
-    'product' => 'Inventory',
-    'icon' => 'bi-cup-hot',
+    'label' => 'Inventory navigation',
     'home' => '/cl-test/invtest/dashboard.php',
-    'base' => '/cl-test/invtest/',
-    'label' => 'Main navigation',
-    'footer' => 'CakeLab Inventory Manager',
-    'current' => basename($_SERVER['PHP_SELF'] ?? ''),
-    'sections' => [
-        '' => ['links' => [
-            ['Dashboard', 'dashboard.php', 'svg:dashboard', ['dashboard.php']],
-        ]],
-        'Inventory' => ['icon' => 'svg:inventory', 'links' => [
-            ['Raw Ingredients', 'category.php', 'bi-basket', ['category.php', 'item.php', 'master.php']],
-            ['Finished Goods', 'finishg.php', 'bi-box-seam', ['finishg.php']],
-            ['Dispatch Log', 'dispatchlog.php', 'bi-truck', ['dispatchlog.php']],
-        ]],
-        'Recipes & Production' => ['icon' => 'svg:operations', 'links' => [
-            ['Recipe Categories', 'rcategory.php', 'bi-journal-richtext', ['rcategory.php', 'ritem.php', 'rmaster.php']],
-            ['Cake Builder', 'cakebuilder.php', 'bi-cake2', ['cakebuilder.php']],
-            ['Production Form', 'prodform.php', 'bi-clipboard-check', ['prodform.php', 'prodqueue.php', 'prodlog.php']],
-        ]],
-        'Records' => ['icon' => 'svg:records', 'links' => [
-            ['Stock History', 'history.php', 'bi-clock-history', ['history.php']],
-            ['Waste Log', 'waste.php', 'bi-trash3', ['waste.php']],
-        ]],
-    ],
+    'items' => $invtestNavItems,
+    'user' => ['name' => $_SESSION['invtest_user_name'] ?? '', 'role' => $_SESSION['invtest_user_role'] ?? ''],
+    'menu' => invtestAccountMenuItems(),
 ]);

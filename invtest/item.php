@@ -1,11 +1,20 @@
 <?php
+require_once __DIR__ . '/auth.php';
+invtestRequireLogin();
 require_once __DIR__ . '/db.php';
 
 // Accept category id as string (ingcat-Id is varchar in your schema)
 $categoryId = isset($_GET['ingcat-Id']) ? $_GET['ingcat-Id'] : '';
+$canManageInventory = invtestCanManageInventory();
+
+function itemUnitFactor(string $unit): float
+{
+    return in_array(strtolower(trim($unit)), ['kg', 'l'], true) ? 1000.0 : 1.0;
+}
 
 // Handle form submission to add a new item
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'add_item') {
+    invtestRequireStaff();
     $newId = isset($_POST['ingmaster-Id']) ? trim($_POST['ingmaster-Id']) : '';
     $newCat = isset($_POST['ingcat-Id']) ? trim($_POST['ingcat-Id']) : '';
     $newName = isset($_POST['ingmaster-Name']) ? trim($_POST['ingmaster-Name']) : '';
@@ -37,151 +46,170 @@ if ($categoryId !== '') {
     $stmt->fetch();
     $stmt->close();
 }
+
+$items = [];
+if ($categoryId !== '') {
+    $q = $conn->prepare(
+        'SELECT im.`ingmaster-Id` AS id, im.`ingmaster-Name` AS name,
+                im.`ingmaster-UnitType` AS master_unit, im.`ingmaster-Threshold` AS threshold,
+                ii.`ing-StockQty` AS stock_quantity, ii.`ing-UnitType` AS stock_unit
+         FROM `m11-ingredient_master` im
+         LEFT JOIN `m111-ingredient_item` ii
+                ON ii.`ingmaster-Id` = im.`ingmaster-Id`
+               AND ii.`ing-StockQty` > 0
+               AND ii.`ing-ExpiryDate` > CURDATE()
+         WHERE im.`ingcat-Id` = ?
+         ORDER BY im.`ingmaster-Name` ASC'
+    );
+    $q->bind_param('s', $categoryId);
+    $q->execute();
+    $res = $q->get_result();
+
+    while ($row = $res->fetch_assoc()) {
+        $id = (string)$row['id'];
+        if (!isset($items[$id])) {
+            $items[$id] = [
+                'id' => $id,
+                'name' => (string)$row['name'],
+                'master_unit' => (string)$row['master_unit'],
+                'threshold' => (float)$row['threshold'],
+                'stock' => 0.0,
+            ];
+        }
+        if ($row['stock_quantity'] !== null) {
+            $items[$id]['stock'] += (float)$row['stock_quantity'] * itemUnitFactor((string)$row['stock_unit']);
+        }
+    }
+    $q->close();
+
+    foreach ($items as &$item) {
+        $threshold = $item['threshold'] * itemUnitFactor($item['master_unit']);
+        $item['status'] = $item['stock'] <= 0.0
+            ? 'Out of stock'
+            : ($item['stock'] <= $threshold ? 'Low' : 'OK');
+    }
+    unset($item);
+}
 ?>
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?php echo htmlspecialchars($categoryName ?: 'Items', ENT_QUOTES, 'UTF-8'); ?></title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    <link rel="stylesheet" href="/cl-test/invtest/nav.css">
-    <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead(); ?>
+    <title><?php echo htmlspecialchars($categoryName ?: 'Items', ENT_QUOTES, 'UTF-8'); ?> · CakeLab Inventory</title>
+    <?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
+    <style>
+        .item-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+        .cl-card.item-card { display: flex; flex-direction: column; gap: 12px; min-height: 112px; padding: 16px 18px; }
+        .item-card .card-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .item-card .card-icon { display: grid; flex: 0 0 38px; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: var(--cl-accent-soft); color: var(--cl-accent); }
+        .item-card h3 { margin: 0; font-size: 1.02rem; overflow-wrap: anywhere; }
+        button.add-card { align-items: stretch; justify-content: flex-start; height: auto; border: 1px dashed var(--cl-border-strong); background: var(--cl-surface-2); box-shadow: none; color: var(--cl-text-2); font-weight: 600; text-align: left; white-space: normal; }
+        button.add-card:hover:not(:disabled) { border-color: var(--cl-accent); background: var(--cl-accent-soft); color: var(--cl-accent-dark); }
+        .add-card .card-icon { background: var(--cl-surface); }
+        .add-card h3 { color: inherit; }
+        .dialog-title { margin: 0 0 16px; }
+    </style>
 </head>
-<body class="bg-body-tertiary">
+<body>
     <?php include 'nav.php'; ?>
-
-    <main class="app-main">
-        <div class="container-fluid py-4 px-3 px-lg-4">
-
-            <nav aria-label="breadcrumb">
-                <ol class="breadcrumb small mb-2">
-                    <li class="breadcrumb-item"><a href="/cl-test/invtest/category.php">Raw Ingredients</a></li>
-                    <li class="breadcrumb-item active" aria-current="page"><?php echo htmlspecialchars($categoryName ?: 'Items', ENT_QUOTES, 'UTF-8'); ?></li>
-                </ol>
-            </nav>
-
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
-                <h1 class="page-title mb-0"><?php echo htmlspecialchars($categoryName ?: 'Items', ENT_QUOTES, 'UTF-8'); ?></h1>
-                <div class="d-flex gap-2">
-                    <a href="/cl-test/invtest/category.php" class="btn btn-outline-secondary">
-                        <i class="bi bi-arrow-left me-1"></i>Back to categories
-                    </a>
-                    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addItemModal">
-                        <i class="bi bi-plus-lg me-1"></i>Add Item
-                    </button>
-                </div>
+    <main class="cl-main">
+        <header class="cl-page-header">
+            <div>
+                <?= clCrumbs([['Raw Ingredients', '/cl-test/invtest/category.php'], [$categoryName ?: 'Items']]) ?>
+                <h1 class="cl-title"><?php echo htmlspecialchars($categoryName ?: 'Items', ENT_QUOTES, 'UTF-8'); ?></h1>
+                <p class="cl-subtitle">Pick an ingredient to see its stock batches.</p>
             </div>
+        </header>
 
-            <?php
-            if ($categoryId !== '') {
-                $q = $conn->prepare('SELECT `ingmaster-Id`,`ingmaster-Name`,`ingmaster-UnitType`,`ingmaster-Threshold` FROM `m11-ingredient_master` WHERE `ingcat-Id` = ? ORDER BY `ingmaster-Name` ASC');
-                $q->bind_param('s', $categoryId);
-                $q->execute();
-                $res = $q->get_result();
-
-                if ($res && $res->num_rows > 0) {
-                    echo '<div class="row row-cols-1 row-cols-md-3 g-4">';
-                    while ($row = $res->fetch_assoc()) {
-                        // clickable card that links to master.php with the ingmaster-Id
-                        echo '<div class="col">';
-                        echo '<a class="card card-hover h-100 border-0 shadow-sm text-decoration-none" href="/cl-test/invtest/master.php?ingmaster-Id=' . rawurlencode($row['ingmaster-Id']) . '">';
-                        echo '<div class="card-body">';
-                        echo '<div class="d-flex align-items-start justify-content-between gap-2 mb-3">';
-                        echo '<h3 class="h6 fw-semibold text-body mb-0">' . htmlspecialchars($row['ingmaster-Name'], ENT_QUOTES, 'UTF-8') . '</h3>';
-                        echo '<i class="bi bi-chevron-right text-body-secondary card-arrow"></i>';
-                        echo '</div>';
-                        echo '<div class="d-flex flex-wrap gap-2 small">';
-                        echo '<span class="badge rounded-pill text-bg-light border fw-normal">ID: ' . htmlspecialchars($row['ingmaster-Id'], ENT_QUOTES, 'UTF-8') . '</span>';
-                        if ((string)$row['ingmaster-UnitType'] !== '') {
-                            echo '<span class="badge rounded-pill bg-primary-subtle text-primary-emphasis fw-normal">Unit: ' . htmlspecialchars($row['ingmaster-UnitType'], ENT_QUOTES, 'UTF-8') . '</span>';
-                        }
-                        if ((string)$row['ingmaster-Threshold'] !== '') {
-                            echo '<span class="badge rounded-pill bg-warning-subtle text-warning-emphasis fw-normal">Threshold: ' . htmlspecialchars($row['ingmaster-Threshold'], ENT_QUOTES, 'UTF-8') . '</span>';
-                        }
-                        echo '</div>';
-                        echo '</div>';
-                        echo '</a>';
-                        echo '</div>';
-                    }
-                    echo '</div>';
-                } else {
-                    echo '<div class="card border-0 shadow-sm"><div class="card-body text-center text-body-secondary py-5">';
-                    echo '<i class="bi bi-inbox fs-1 d-block mb-2"></i>No items found for this category.';
-                    echo '</div></div>';
-                }
-
-                $q->close();
-            } else {
-                echo '<div class="alert alert-warning" role="alert"><i class="bi bi-exclamation-triangle me-2"></i>Invalid category.</div>';
-            }
-            ?>
-
-        </div>
+        <?php if ($categoryId !== ''): ?>
+            <?php if (!$items): ?>
+                <p class="cl-alert cl-alert-info">No items found for this category.</p>
+            <?php endif; ?>
+            <div class="item-grid">
+                <?php foreach ($items as $item): ?>
+                    <?php $statusClass = $item['status'] === 'OK' ? 'cl-tag-success' : ($item['status'] === 'Low' ? 'cl-tag-warning' : 'cl-tag-danger'); ?>
+                    <a class="cl-card item-card" href="/cl-test/invtest/master.php?ingmaster-Id=<?= rawurlencode($item['id']) ?>">
+                        <span class="card-top">
+                            <span class="card-icon" aria-hidden="true"><?= clIcon('box') ?></span>
+                            <span class="cl-tag <?= $statusClass ?>"><?= htmlspecialchars($item['status'], ENT_QUOTES, 'UTF-8') ?></span>
+                        </span>
+                        <h3><?= htmlspecialchars($item['name'], ENT_QUOTES, 'UTF-8') ?></h3>
+                    </a>
+                <?php endforeach; ?>
+                <button id="addBtn" class="cl-card item-card add-card" type="button" <?= $canManageInventory ? '' : 'disabled title="Only owners and admins can add ingredients."' ?>>
+                    <span class="card-top">
+                        <span class="card-icon" aria-hidden="true"><?= clIcon('plus') ?></span>
+                    </span>
+                    <h3>Add item</h3>
+                </button>
+            </div>
+        <?php else: ?>
+            <p class="cl-alert cl-alert-danger">Invalid category.</p>
+        <?php endif; ?>
     </main>
 
-    <!-- Add Item modal -->
-    <div class="modal fade" id="addItemModal" tabindex="-1" aria-labelledby="addItemModalLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <form method="post" action="/cl-test/invtest/item.php">
-                    <input type="hidden" name="action" value="add_item">
-                    <div class="modal-header">
-                        <h2 class="modal-title fs-5" id="addItemModalLabel">Add Item</h2>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label for="ingmaster-Id" class="form-label">Item ID</label>
-                                <input type="text" class="form-control" id="ingmaster-Id" name="ingmaster-Id" required>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="ingcat-Id" class="form-label">Category</label>
-                                <select class="form-select" id="ingcat-Id" name="ingcat-Id" required>
-                                    <?php
-                                    // populate categories for dropdown
-                                    $cats = $conn->query('SELECT `ingcat-Id` AS id, `ingcat-Name` AS name FROM `m1-ingredient_category`');
-                                    if ($cats) {
-                                        while ($c = $cats->fetch_assoc()) {
-                                            $sel = ($c['id'] === $categoryId) ? ' selected' : '';
-                                            echo '<option value="' . htmlspecialchars($c['id'], ENT_QUOTES, 'UTF-8') . '"' . $sel . '>' . htmlspecialchars($c['name'], ENT_QUOTES, 'UTF-8') . '</option>';
-                                        }
-                                    }
-                                    ?>
-                                </select>
-                            </div>
-                            <div class="col-12">
-                                <label for="ingmaster-Name" class="form-label">Name</label>
-                                <input type="text" class="form-control" id="ingmaster-Name" name="ingmaster-Name" required>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="ingmaster-UnitType" class="form-label">Unit Type</label>
-                                <select class="form-select" id="ingmaster-UnitType" name="ingmaster-UnitType">
-                                    <option value="g">g</option>
-                                    <option value="kg">kg</option>
-                                    <option value="mL">mL</option>
-                                    <option value="L">L</option>
-                                    <option value="pcs">pcs</option>
-                                </select>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="ingmaster-Threshold" class="form-label">Threshold</label>
-                                <input type="text" class="form-control" id="ingmaster-Threshold" name="ingmaster-Threshold">
-                                <div class="form-text">Low-stock warning level.</div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="modal-footer">
-                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" class="btn btn-primary">Save</button>
-                    </div>
-                </form>
+    <dialog id="modal" class="cl-dialog" aria-labelledby="modal-title">
+        <h2 id="modal-title" class="dialog-title">Add item</h2>
+        <form method="post" action="/cl-test/invtest/item.php">
+            <input type="hidden" name="action" value="add_item">
+            <div class="cl-field">
+                <label for="ingmaster-Id">Item ID</label>
+                <input type="text" id="ingmaster-Id" name="ingmaster-Id" required>
             </div>
-        </div>
-    </div>
+            <div class="cl-field">
+                <label for="ingcat-Id">Category</label>
+                <select id="ingcat-Id" name="ingcat-Id" required>
+                    <?php
+                    // populate categories for dropdown
+                    $cats = $conn->query('SELECT `ingcat-Id` AS id, `ingcat-Name` AS name FROM `m1-ingredient_category`');
+                    if ($cats) {
+                        while ($c = $cats->fetch_assoc()) {
+                            $sel = ($c['id'] === $categoryId) ? ' selected' : '';
+                            echo '<option value="' . htmlspecialchars($c['id'], ENT_QUOTES, 'UTF-8') . '"' . $sel . '>' . htmlspecialchars($c['name'], ENT_QUOTES, 'UTF-8') . '</option>';
+                        }
+                    }
+                    ?>
+                </select>
+            </div>
+            <div class="cl-field">
+                <label for="ingmaster-Name">Name</label>
+                <input type="text" id="ingmaster-Name" name="ingmaster-Name" required>
+            </div>
+            <div class="cl-field">
+                <label for="ingmaster-UnitType">Unit type</label>
+                <select id="ingmaster-UnitType" name="ingmaster-UnitType">
+                    <option value="g">g</option>
+                    <option value="kg">kg</option>
+                    <option value="mL">mL</option>
+                    <option value="L">L</option>
+                    <option value="pcs">pcs</option>
+                </select>
+            </div>
+            <div class="cl-field">
+                <label for="ingmaster-Threshold">Threshold</label>
+                <input type="text" id="ingmaster-Threshold" name="ingmaster-Threshold">
+            </div>
+            <div class="cl-dialog-actions">
+                <button type="button" id="cancelBtn" class="cl-btn cl-btn-secondary">Cancel</button>
+                <button type="submit" class="cl-btn cl-btn-primary" <?= $canManageInventory ? '' : 'disabled' ?>>Save</button>
+            </div>
+        </form>
+    </dialog>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <script>
+        const addBtn = document.getElementById('addBtn');
+        const modal = document.getElementById('modal');
+        const cancelBtn = document.getElementById('cancelBtn');
+        if (addBtn) addBtn.addEventListener('click', () => modal.showModal());
+        cancelBtn.addEventListener('click', () => modal.close());
+        // Clicking the backdrop (outside the dialog box) closes it, as the old overlay did.
+        modal.addEventListener('click', (e) => {
+            const box = modal.getBoundingClientRect();
+            const outside = e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom;
+            if (e.target === modal && outside) modal.close();
+        });
+    </script>
 </body>
 </html>

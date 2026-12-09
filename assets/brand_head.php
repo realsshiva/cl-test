@@ -52,7 +52,7 @@ if (!function_exists('clBrandHead')) {
     <link rel="icon" type="image/png" sizes="16x16" href="<?php echo $base; ?>favicon/favicon-16x16.png">
     <link rel="apple-touch-icon" sizes="180x180" href="<?php echo $base; ?>favicon/apple-touch-icon.png">
     <link rel="manifest" href="<?php echo $base; ?>favicon/site.webmanifest">
-    <meta name="theme-color" content="<?php echo $mode === 'kiosk' ? '#ff3131' : '#191512'; ?>">
+    <meta name="theme-color" content="<?php echo $mode === 'kiosk' ? '#ffffff' : '#191512'; ?>">
     <link rel="stylesheet" href="<?php echo $base; ?>css/fonts.css?v=<?php echo $version('css/fonts.css'); ?>">
 <?php if ($mode !== 'kiosk'): ?>
     <link rel="stylesheet" href="<?php echo $base; ?>css/cakelab.css?v=<?php echo $version('css/cakelab.css'); ?>">

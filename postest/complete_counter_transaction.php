@@ -1,5 +1,14 @@
 <?php
-require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/pos_shift_helpers.php';
+require_once __DIR__ . '/product_stock_helpers.php';
+posRequireLogin(true);
+if (posIsOwner()) {
+	http_response_code(403);
+	header('Content-Type: application/json; charset=utf-8');
+	echo json_encode(['message' => 'The Owner account cannot make POS transactions.']);
+	exit;
+}
+$activeShiftId = posRequireActiveShift(true);
 
 final class CounterTransactionException extends RuntimeException
 {
@@ -50,38 +59,38 @@ function centsToDecimal(int $cents): string
 	return intdiv($cents, 100) . '.' . str_pad((string)($cents % 100), 2, '0', STR_PAD_LEFT);
 }
 
-function normalizeSeniorIdentities($entries, string $label, array &$allIdentities): array
+function normalizeDiscountIdentities($entries, string $label, array &$allIdentities): array
 {
 	if (!is_array($entries) || !array_is_list($entries)) {
-		throw new CounterTransactionException($label . ' must be a list of SC credentials.');
+		throw new CounterTransactionException($label . ' must be a list of discount credentials.');
 	}
 
 	$identities = [];
 	$seen = [];
 	foreach ($entries as $entry) {
 		if (!is_array($entry)) {
-			throw new CounterTransactionException($label . ' contains an invalid SC credential.');
+			throw new CounterTransactionException($label . ' contains an invalid discount credential.');
 		}
-		$idInput = $entry['SCId'] ?? null;
-		$nameInput = $entry['SCName'] ?? null;
+		$idInput = $entry['DId'] ?? null;
+		$nameInput = $entry['DName'] ?? null;
 		if ((!is_string($idInput) && !is_int($idInput)) || !is_string($nameInput)) {
-			throw new CounterTransactionException($label . ' contains an invalid SC credential.');
+			throw new CounterTransactionException($label . ' contains an invalid discount credential.');
 		}
 		$id = trim((string)$idInput);
 		$name = trim($nameInput);
 		if ($id === '' || strlen($id) > 100 || $name === '' || strlen($name) > 150) {
-			throw new CounterTransactionException('Enter an SC ID number and name for every senior citizen.');
+			throw new CounterTransactionException('Enter an ID number and full name for every discounted customer.');
 		}
 		$key = strtoupper($id);
 		if (isset($seen[$key])) {
-			throw new CounterTransactionException('An SC ID may only be entered once for the same item.');
+			throw new CounterTransactionException('An ID may only be entered once for the same item.');
 		}
 		$seen[$key] = true;
-		if (isset($allIdentities[$key]) && $allIdentities[$key]['SCName'] !== $name) {
-			throw new CounterTransactionException('The same SC ID has different names in this transaction.');
+		if (isset($allIdentities[$key]) && $allIdentities[$key]['DName'] !== $name) {
+			throw new CounterTransactionException('The same ID has different names in this transaction.');
 		}
-		$allIdentities[$key] = ['SCId' => $id, 'SCName' => $name];
-		$identities[] = ['SCId' => $id, 'SCName' => $name];
+		$allIdentities[$key] = ['DId' => $id, 'DName' => $name];
+		$identities[] = ['DId' => $id, 'DName' => $name];
 	}
 	return $identities;
 }
@@ -112,6 +121,10 @@ try {
 	if (!is_array($payload)) {
 		throw new CounterTransactionException('The transaction request is invalid.');
 	}
+	$submittedToken = $payload['csrfToken'] ?? '';
+	if (!is_string($submittedToken) || !hash_equals(posCsrfToken(), $submittedToken)) {
+		throw new CounterTransactionException('This request expired. Reload the page and try again.', 403);
+	}
 
 	$invoiceNo = $payload['invoiceNo'] ?? '';
 	if (!is_string($invoiceNo) || !preg_match('/^OR-(\d{8})-(\d{3,})$/', $invoiceNo, $invoiceParts)) {
@@ -136,7 +149,13 @@ try {
 	}
 	$discountMode = $payload['discountMode'] ?? null;
 	if (!in_array($discountMode, ['None', 'Itemized', 'Shared Bill'], true)) {
-		throw new CounterTransactionException('Choose a valid SC discount mode.');
+		throw new CounterTransactionException('Choose a valid discount mode.');
+	}
+	$discountType = $payload['discountType'] ?? null;
+	if ($discountMode === 'None') {
+		$discountType = null;
+	} elseif (!in_array($discountType, ['SC', 'PWD'], true)) {
+		throw new CounterTransactionException('Choose SC or PWD for the discount type.');
 	}
 
 	$cartInput = $payload['cart'] ?? null;
@@ -162,25 +181,25 @@ try {
 		$requestedQuantityByProduct[$productId] = $currentProductQuantity + $quantity;
 
 		$discountedQuantity = 0;
-		$assignedSc = [];
+		$assignedDiscounts = [];
 		if ($discountMode === 'Itemized') {
 			$discountedQuantity = requestInteger($cartEntry['discountedQuantity'] ?? 0, 'Discounted quantity');
 			if ($discountedQuantity > $quantity) {
 				throw new CounterTransactionException('The discounted quantity cannot exceed the item quantity.');
 			}
-			$assignedSc = normalizeSeniorIdentities($cartEntry['assignedSc'] ?? [], 'Itemized SC credentials', $allIdentities);
-			if (($discountedQuantity > 0) !== (count($assignedSc) > 0)
-				|| count($assignedSc) > $discountedQuantity) {
-				throw new CounterTransactionException('Each tagged item needs credentials for at least one SC, no more than the tagged quantity.');
+			$assignedDiscounts = normalizeDiscountIdentities($cartEntry['assignedDiscounts'] ?? [], 'Itemized discount credentials', $allIdentities);
+			if (($discountedQuantity > 0) !== (count($assignedDiscounts) > 0)
+				|| count($assignedDiscounts) > $discountedQuantity) {
+				throw new CounterTransactionException('Each tagged item needs credentials for at least one qualified customer, no more than the tagged quantity.');
 			}
 			$itemizedQuantity += $discountedQuantity;
 		} elseif ($discountMode === 'None') {
 			if (requestInteger($cartEntry['discountedQuantity'] ?? 0, 'Discounted quantity') !== 0
-				|| !empty($cartEntry['assignedSc'])) {
-				throw new CounterTransactionException('SC credentials were submitted without an active discount.');
+				|| !empty($cartEntry['assignedDiscounts'])) {
+				throw new CounterTransactionException('Discount credentials were submitted without an active discount.');
 			}
-		} elseif (!empty($cartEntry['assignedSc']) || requestInteger($cartEntry['discountedQuantity'] ?? 0, 'Discounted quantity') !== 0) {
-			throw new CounterTransactionException('Itemized SC tags cannot be combined with a shared bill discount.');
+		} elseif (!empty($cartEntry['assignedDiscounts']) || requestInteger($cartEntry['discountedQuantity'] ?? 0, 'Discounted quantity') !== 0) {
+			throw new CounterTransactionException('Itemized tags cannot be combined with a shared bill discount.');
 		}
 
 		$cartQuantity += $quantity;
@@ -188,29 +207,29 @@ try {
 			'productId' => $productId,
 			'quantity' => $quantity,
 			'discountedQuantity' => $discountedQuantity,
-			'assignedSc' => $assignedSc,
+			'assignedDiscounts' => $assignedDiscounts,
 		];
 	}
 
-	$sharedSc = [];
+	$sharedDiscountPeople = [];
 	$totalPax = 0;
 	if ($discountMode === 'Shared Bill') {
 		$shared = $payload['shared'] ?? null;
 		if (!is_array($shared)) {
-			throw new CounterTransactionException('Enter the shared bill headcount and SC credentials.');
+			throw new CounterTransactionException('Enter the shared bill headcount and discount credentials.');
 		}
 		$totalPax = requestInteger($shared['totalPax'] ?? null, 'Total Pax', 1);
-		$sharedSc = normalizeSeniorIdentities($shared['seniorCitizens'] ?? null, 'Shared bill SC credentials', $allIdentities);
-		if (count($sharedSc) === 0 || count($sharedSc) > $totalPax) {
-			throw new CounterTransactionException('The SC count must be between one and Total Pax.');
+		$sharedDiscountPeople = normalizeDiscountIdentities($shared['qualifiedPeople'] ?? null, 'Shared bill discount credentials', $allIdentities);
+		if (count($sharedDiscountPeople) === 0 || count($sharedDiscountPeople) > $totalPax) {
+			throw new CounterTransactionException('The discount count must be between one and Total Pax.');
 		}
 	} elseif ($discountMode === 'Itemized') {
 		if (count($allIdentities) === 0) {
-			throw new CounterTransactionException('Tag at least one cart item for an SC discount.');
+			throw new CounterTransactionException('Tag at least one cart item for a discount.');
 		}
 		$totalPax = count($allIdentities) + $cartQuantity - $itemizedQuantity;
 	} elseif (!empty($payload['shared'])) {
-		throw new CounterTransactionException('Shared SC credentials were submitted without a shared bill discount.');
+		throw new CounterTransactionException('Shared discount credentials were submitted without a shared bill discount.');
 	}
 	if ($totalPax > 2147483647) {
 		throw new CounterTransactionException('Total Pax exceeds the supported limit.');
@@ -238,10 +257,25 @@ try {
 	});
 	$conn->begin_transaction();
 	$transactionStarted = true;
+	$shiftLock = $conn->prepare(
+		'SELECT `sxm-shiftId`
+		 FROM `m16_shift_xmaster`
+		 WHERE `sxm-shiftId` = ? AND `ua-userID` = ?
+		   AND LOWER(`sxm-status`) = \'open\'
+		 FOR UPDATE'
+	);
+	$shiftUserId = (int)$_SESSION['pos_user_id'];
+	$shiftLock->bind_param('ii', $activeShiftId, $shiftUserId);
+	$shiftLock->execute();
+	$activeShift = $shiftLock->get_result()->fetch_assoc();
+	$shiftLock->close();
+	if (!$activeShift) {
+		throw new CounterTransactionException('The cashier shift has closed. Open a new shift before checkout.', 409);
+	}
 
 	$sequenceQuery = $conn->prepare(
 		"SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(`tm-InvoiceNo`, '-', -1) AS UNSIGNED)), 0) AS last_sequence
-		 FROM `m11.1-transaction_master`
+		 FROM `m11.1-transaction_master2`
 		 WHERE `tm-InvoiceNo` LIKE CONCAT('OR-', ?, '-%')
 		 FOR UPDATE"
 	);
@@ -251,6 +285,16 @@ try {
 	$sequenceQuery->close();
 	if ($submittedSequence !== $lastSequence + 1) {
 		throw new CounterTransactionException('The invoice number is no longer current. Refresh the counter and try again.', 409);
+	}
+
+	// Slices are cut from whole cakes on demand: when the cut slices in stock are not enough, the
+	// oldest whole cakes are cut first, keeping any whole cakes this same cart is buying.
+	foreach ($requestedQuantityByProduct as $productId => $quantity) {
+		$source = posSliceSource($conn, (int)$productId);
+		if ($source !== null) {
+			posCutWholeCakesForSlices($conn, (int)$productId, $quantity,
+				$requestedQuantityByProduct[$source['wholeId']] ?? 0, $activeShiftId);
+		}
 	}
 
 	$subtotalCents = 0;
@@ -312,24 +356,18 @@ try {
 		}
 
 		if ($discountMode === 'Itemized' && $item['discountedQuantity'] > 0) {
-			$netUnitCents = (int)round($item['unitPriceCents'] / 1.12, 0, PHP_ROUND_HALF_UP);
-			$discountedNetUnitCents = (int)round($netUnitCents * 0.20, 0, PHP_ROUND_HALF_UP);
-			$payableUnitCents = $netUnitCents - $discountedNetUnitCents;
-			$itemizedDeductionCents += ($item['unitPriceCents'] - $payableUnitCents) * $item['discountedQuantity'];
+			$itemizedDeductionCents += $item['unitPriceCents'] * $item['discountedQuantity'];
 		}
 	}
 	unset($item);
 
-	$scCount = count($allIdentities);
-	$scIdentities = array_values($allIdentities);
+	$discountCount = count($allIdentities);
+	$discountIdentities = array_values($allIdentities);
 	$discountCents = 0;
 	if ($discountMode === 'Itemized') {
-		$discountCents = $itemizedDeductionCents;
+		$discountCents = (int)round($itemizedDeductionCents * 0.20, 0, PHP_ROUND_HALF_UP);
 	} elseif ($discountMode === 'Shared Bill') {
-		$eligibleGrossCents = (int)round($subtotalCents * $scCount / $totalPax, 0, PHP_ROUND_HALF_UP);
-		$netCents = (int)round($eligibleGrossCents / 1.12, 0, PHP_ROUND_HALF_UP);
-		$seniorDiscountCents = (int)round($netCents * 0.20, 0, PHP_ROUND_HALF_UP);
-		$discountCents = $eligibleGrossCents - ($netCents - $seniorDiscountCents);
+		$discountCents = (int)round($subtotalCents / $totalPax * $discountCount * 0.20, 0, PHP_ROUND_HALF_UP);
 	}
 	$amountDueCents = $subtotalCents - $discountCents;
 	if ($paymentMode === 'Cash') {
@@ -345,21 +383,22 @@ try {
 	}
 	$storedMode = $discountMode;
 	$transactionStatus = 'Completed';
-	$scArrayJson = json_encode($scIdentities, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+	$discountIdentitiesJson = json_encode($discountIdentities, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
 	$masterInsert = $conn->prepare(
-		'INSERT INTO `m11.1-transaction_master`
-		 (`tm-InvoiceNo`, `tm-GrossPrice`, `tm-ScDiscount`, `tm-AmountDue`,
-		  `tm-AmountTendered`, `tm-Change`, `tm-DiscountMode`, `tm-PaymentMode`,
-		  `tm-TotalPax`, `tm-ScCount`, `tm-ScIdArray`, `tm-ReferenceNo`, `tm-Status`)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+		'INSERT INTO `m11.1-transaction_master2`
+		 (`sxm-shiftId`, `tm-InvoiceNo`, `tm-GrossPrice`, `tm-ScDiscount`, `tm-AmountDue`,
+		  `tm-AmountTendered`, `tm-Change`, `tm-DiscountMode`, `tm-DiscountType`, `tm-PaymentMode`,
+		  `tm-TotalPax`, `tm-DCount`, `tm-DIdArray`, `tm-ReferenceNo`, `tm-Status`)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
 	);
 	$grossDecimal = centsToDecimal($subtotalCents);
 	$discountDecimal = centsToDecimal($discountCents);
 	$dueDecimal = centsToDecimal($amountDueCents);
 	$tenderDecimal = centsToDecimal($amountTenderedCents);
 	$masterInsert->bind_param(
-		'ssssssssiisss',
+		'isssssssssiisss',
+		$activeShiftId,
 		$invoiceNo,
 		$grossDecimal,
 		$discountDecimal,
@@ -367,23 +406,34 @@ try {
 		$tenderDecimal,
 		$changeDecimal,
 		$storedMode,
+		$discountType,
 		$paymentMode,
 		$totalPax,
-		$scCount,
-		$scArrayJson,
+		$discountCount,
+		$discountIdentitiesJson,
 		$referenceNo,
 		$transactionStatus
 	);
 	$masterInsert->execute();
 	$transactionId = (int)$conn->insert_id;
 	$masterInsert->close();
+	if ($paymentMode === 'Cash') {
+		$cashExpectedUpdate = $conn->prepare(
+			'UPDATE `m16_shift_xmaster`
+			 SET `sxm-cashExpected` = `sxm-cashExpected` + ?
+			 WHERE `sxm-shiftId` = ? AND LOWER(`sxm-status`) = \'open\''
+		);
+		$cashExpectedUpdate->bind_param('si', $dueDecimal, $activeShiftId);
+		$cashExpectedUpdate->execute();
+		$cashExpectedUpdate->close();
+	}
 
 	$orderInsert = $conn->prepare(
-		'INSERT INTO `m11.2-order_items`
+		'INSERT INTO `m11.2-order_items2`
 		 (`tm-TransactionId`, `oi-ProductId`, `oi-ProductName`, `oi-Quantity`,
-		  `oi-UnitPrice`, `oi-isDiscounted`, `oi-AssignedScId`, `oi-LineTotal`,
+		  `oi-UnitPrice`, `oi-isDiscounted`, `oi-AssignedDId`, `oi-DiscountType`, `oi-LineTotal`,
 		  `oi-StockAllocations`)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
 	);
 	$stockUpdate = $conn->prepare(
 		'UPDATE `m10.2-product_stock`
@@ -424,23 +474,25 @@ try {
 		$isDiscounted = $discountMode === 'Shared Bill'
 			? 1
 			: ($discountMode === 'Itemized' && $item['discountedQuantity'] > 0 ? 1 : 0);
-		$assignedSc = $discountMode === 'Shared Bill'
-			? $sharedSc
-			: ($discountMode === 'Itemized' ? $item['assignedSc'] : []);
-		$assignedScJson = json_encode($assignedSc, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+		$assignedDiscounts = $discountMode === 'Shared Bill'
+			? $sharedDiscountPeople
+			: ($discountMode === 'Itemized' ? $item['assignedDiscounts'] : []);
+		$assignedDiscountsJson = json_encode($assignedDiscounts, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+		$itemDiscountType = $isDiscounted ? $discountType : null;
 		$unitPriceDecimal = centsToDecimal($item['unitPriceCents']);
 		$lineTotalDecimal = centsToDecimal($item['lineTotalCents']);
 		$quantity = $item['quantity'];
 		$productName = $item['name'];
 		$orderInsert->bind_param(
-			'iisisisss',
+			'iisisissss',
 			$transactionId,
 			$productId,
 			$productName,
 			$quantity,
 			$unitPriceDecimal,
 			$isDiscounted,
-			$assignedScJson,
+			$assignedDiscountsJson,
+			$itemDiscountType,
 			$lineTotalDecimal,
 			$stockAllocationsJson
 		);
@@ -472,6 +524,22 @@ try {
 	}
 	$orderInsert->close();
 	$stockUpdate->close();
+
+	// Cutting slices takes whole cakes, so send the whole cakes' new stock back as well.
+	$wholeStockQuery = $conn->prepare(
+		'SELECT COALESCE(SUM(`pts-Quantity`), 0) AS `stock`
+		 FROM `m10.2-product_stock`
+		 WHERE `pti-Id` = ? AND (`pts-Expiry` IS NULL OR `pts-Expiry` > CURDATE()) AND `pts-Quantity` > 0'
+	);
+	foreach (array_keys($requestedQuantityByProduct) as $productId) {
+		$source = posSliceSource($conn, (int)$productId);
+		if ($source !== null) {
+			$wholeStockQuery->bind_param('i', $source['wholeId']);
+			$wholeStockQuery->execute();
+			$updatedStocks[(string)$source['wholeId']] = (int)$wholeStockQuery->get_result()->fetch_assoc()['stock'];
+		}
+	}
+	$wholeStockQuery->close();
 
 	$conn->commit();
 	$transactionStarted = false;

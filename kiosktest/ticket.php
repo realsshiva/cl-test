@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/custom/coptions.php';
 
 function kioskTicketEscape(string $value): string
 {
@@ -14,7 +15,7 @@ if ($orderId === false || $orderId < 1) {
 
 try {
     $statement = $conn->prepare(
-        'SELECT `kcm-OrderTicketNo`, `kcm-OrderDate`, `kcm-OrderAmountDue`
+        'SELECT `kcm-OrderTicketNo`, `kcm-OrderDate`, `kcm-OrderAmountDue`, `kcm-ClientName`
          FROM `m14-kioskcart_master`
          WHERE `kcm-OrderId` = ?
          LIMIT 1'
@@ -27,10 +28,8 @@ try {
     // What was ordered, so the customer and the counter staff can check it.
     $ticketItems = [];
     $itemStatement = $conn->prepare(
-        'SELECT i.`kci-ProductName`, i.`kci-Quantity`, i.`kci-LineTotal`,
-                (c.`kcc-Id` IS NOT NULL) AS `is_custom`
+        'SELECT i.`kci-ProductName`, i.`kci-Quantity`, i.`kci-LineTotal`
          FROM `m14.2-kioskcart_item` i
-         LEFT JOIN `m14.4-kioskcart_customcake` c ON c.`kci-ItemId` = i.`kci-ItemId`
          WHERE i.`kcm-OrderId` = ?
          ORDER BY i.`kci-ItemId`'
     );
@@ -38,9 +37,51 @@ try {
     $itemStatement->execute();
     $itemResult = $itemStatement->get_result();
     while ($row = $itemResult->fetch_assoc()) {
-        $ticketItems[] = $row;
+        $ticketItems[] = [
+            'name' => (string) $row['kci-ProductName'],
+            'quantity' => (int) $row['kci-Quantity'],
+            'line_total' => (float) $row['kci-LineTotal'],
+            'details' => '',
+        ];
     }
     $itemStatement->close();
+
+    // Custom cakes (Design Your Own): the cart line is in m14.6, its design in m13.7.
+    $customStatement = $conn->prepare(
+        'SELECT a.`cca-ProductName`, a.`cca-Color`, a.`cca-side`, a.`cca-Toppings`, a.`cca-Message`,
+                a.`cca-Design`, c.`kcc-Qty`, c.`kcc-LineTotal`
+         FROM `m14.6-kcustom_cart_item` c
+         INNER JOIN `m13.7-custom_cake_addition` a ON a.`cca-Id` = c.`cca-Id`
+         WHERE c.`kcm-OrderId` = ?
+         ORDER BY c.`kcc-Id`'
+    );
+    $customStatement->bind_param('i', $orderId);
+    $customStatement->execute();
+    $customResult = $customStatement->get_result();
+    while ($row = $customResult->fetch_assoc()) {
+        $details = [];
+        foreach (['cca-Color' => 'Color', 'cca-side' => 'Side', 'cca-Toppings' => 'Toppings', 'cca-Message' => 'Message'] as $column => $label) {
+            $value = trim((string) $row[$column]);
+            if ($value !== '') {
+                $details[] = $label . ': ' . $value;
+            }
+        }
+        // From the Cake Builder: lettering, extra colors, allergens to avoid, pickup date, notes.
+        if ($row['cca-Design'] !== null) {
+            [, $finish] = kioskCustomSplitVariant(kioskCustomVariantOfName((string) $row['cca-ProductName']));
+            $extras = kioskCustomExtraDetails(cakeDecodeDesign((string) $row['cca-Design']), $finish, (string) $row['cca-Message']);
+            foreach ($extras as $label => $value) {
+                $details[] = $label . ': ' . $value;
+            }
+        }
+        $ticketItems[] = [
+            'name' => (string) $row['cca-ProductName'] . ' (custom)',
+            'quantity' => (int) $row['kcc-Qty'],
+            'line_total' => (float) $row['kcc-LineTotal'],
+            'details' => implode(' · ', $details),
+        ];
+    }
+    $customStatement->close();
 } catch (mysqli_sql_exception $exception) {
     error_log('Kiosk receipt load error: ' . $exception->getMessage());
     http_response_code(500);
@@ -58,7 +99,7 @@ if (!$order) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CakeLab | Order Ticket</title>
-    <link rel="stylesheet" href="assets/kiosk.css?v=4">
+    <link rel="stylesheet" href="assets/kiosk.css?v=9">
     <?php require_once __DIR__ . '/../assets/brand_head.php'; clBrandHead('kiosk'); ?>
     <style>
         body {
@@ -117,7 +158,7 @@ if (!$order) {
         .order-ticket__actions a { background: #665a54; }
         @media print {
             body { min-height: auto; padding: 0; }
-            .order-ticket { width: 72mm; padding: 0; }
+            .order-ticket { width: 72mm; padding: 0; border: 0; box-shadow: none; }
             .order-ticket__actions { display: none; }
         }
     </style>
@@ -128,24 +169,25 @@ if (!$order) {
         <p class="order-ticket__number"><?= (int) $order['kcm-OrderTicketNo'] ?></p>
         <div class="order-ticket__details">
             <p><?= kioskTicketEscape(date('Y-m-d h:i A', strtotime((string) $order['kcm-OrderDate']))) ?></p>
+            <?php if (trim((string) ($order['kcm-ClientName'] ?? '')) !== ''): ?>
+                <p>Name: <strong><?= kioskTicketEscape((string) $order['kcm-ClientName']) ?></strong></p>
+            <?php endif; ?>
         </div>
-        <?php $ticketHasCustom = false; ?>
         <?php if ($ticketItems !== []): ?>
             <ul class="order-ticket__items">
                 <?php foreach ($ticketItems as $ticketItem): ?>
-                    <?php $isCustom = (bool) $ticketItem['is_custom']; $ticketHasCustom = $ticketHasCustom || $isCustom; ?>
                     <li>
-                        <span><?= (int) $ticketItem['kci-Quantity'] ?> × <?= kioskTicketEscape((string) $ticketItem['kci-ProductName']) ?></span>
-                        <span><?= $isCustom ? 'TBC' : '₱' . kioskTicketEscape(number_format((float) $ticketItem['kci-LineTotal'], 2)) ?></span>
+                        <span><?= (int) $ticketItem['quantity'] ?> × <?= kioskTicketEscape($ticketItem['name']) ?></span>
+                        <span>₱<?= kioskTicketEscape(number_format($ticketItem['line_total'], 2)) ?></span>
+                        <?php if ($ticketItem['details'] !== ''): ?>
+                            <small><?= kioskTicketEscape($ticketItem['details']) ?></small>
+                        <?php endif; ?>
                     </li>
                 <?php endforeach; ?>
             </ul>
         <?php endif; ?>
         <div class="order-ticket__details">
-            <p class="order-ticket__amount">Amount Due: ₱<?= kioskTicketEscape(number_format((float) $order['kcm-OrderAmountDue'], 2)) ?><?= $ticketHasCustom ? ' + custom cake' : '' ?></p>
-            <?php if ($ticketHasCustom): ?>
-                <p class="order-ticket__note">TBC: the custom cake price is confirmed at the counter.</p>
-            <?php endif; ?>
+            <p class="order-ticket__amount">Amount Due: ₱<?= kioskTicketEscape(number_format((float) $order['kcm-OrderAmountDue'], 2)) ?></p>
             <p class="order-ticket__note">Please bring this ticket to the counter to pay.</p>
         </div>
     </main>
