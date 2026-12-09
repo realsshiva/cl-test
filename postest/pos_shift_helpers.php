@@ -1,6 +1,9 @@
 <?php
 require_once __DIR__ . '/pos_auth.php';
 
+const POS_MAX_SHIFTS = 4;          // cashier shifts per business date
+const POS_MIN_SHIFTS_FOR_Z = 2;    // closed shifts needed before the day's Z-report can be printed
+
 function posFindOpenShift(int $userId): ?array
 {
 	global $conn;

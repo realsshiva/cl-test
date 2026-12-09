@@ -20,8 +20,11 @@ if ($productId === false || $productId < 1) {
 }
 
 $productQuery = $conn->prepare(
-	'SELECT p.`pti-Id`, p.`pti-Name`, p.`pti-Variant`, p.`pti-Price`,
-	        p.`ptc-Id`, c.`ptc-Category`,
+	'SELECT p.`pti-Id`, p.`pti-Name`, p.`pti-Variant`, p.`pti-Price`, p.`pti-Photo`,
+	        p.`ptc-Id`, c.`ptc-Category`, p.`pti-CutFrom`, p.`pti-CutYield`,
+	        whole.`pti-Name` AS `whole-Name`, whole.`pti-Variant` AS `whole-Variant`, whole.`pti-Price` AS `whole-Price`,
+	        slice.`pti-Id` AS `slice-Id`, slice.`pti-Name` AS `slice-Name`, slice.`pti-Variant` AS `slice-Variant`,
+	        slice.`pti-Price` AS `slice-Price`, slice.`pti-CutYield` AS `slice-Yield`,
 	        NOT EXISTS (
 	            SELECT 1
 	            FROM `m22-recipe_master` r
@@ -35,6 +38,8 @@ $productQuery = $conn->prepare(
 	        ) AS `is-external`
 	 FROM `m10.1-product_information` p
 	 LEFT JOIN `m10-product_category` c ON c.`ptc-Id` = p.`ptc-Id`
+	 LEFT JOIN `m10.1-product_information` whole ON whole.`pti-Id` = p.`pti-CutFrom`
+	 LEFT JOIN `m10.1-product_information` slice ON slice.`pti-CutFrom` = p.`pti-Id`
 	 WHERE p.`pti-Id` = ?
 	 LIMIT 1'
 );
@@ -160,7 +165,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 try {
 	recordExpiredProductStock($conn, (int)$productId);
 	$stockQuery = $conn->prepare(
-		'SELECT stock.`pts-Id`, stock.`pts-Quantity`, stock.`pts-Expiry`,
+		'SELECT stock.`pts-Id`, stock.`pts-Quantity`, stock.`pts-Expiry`, stock.`pts-CutFromId`, stock.`pts-CutAt`,
 		        COALESCE(cashier.`ua-fullName`, \'Not recorded\') AS `cashierName`,
 		        COALESCE(manager.`ua-fullName`, \'Not recorded\') AS `managerName`,
 		        \'In Stock\' AS `stock-status`
@@ -176,6 +181,22 @@ try {
 	$stockQuery->bind_param('i', $productId);
 	$stockQuery->execute();
 	$stockResult = $stockQuery->get_result();
+
+	// Whole cakes in stock that slices can still be cut from.
+	$isSlice = $product['pti-CutFrom'] !== null && (int)$product['pti-CutYield'] > 0;
+	$wholeCakesToCut = 0;
+	if ($isSlice) {
+		$wholeQuery = $conn->prepare(
+			'SELECT COALESCE(SUM(`pts-Quantity`), 0) AS `whole`
+			 FROM `m10.2-product_stock`
+			 WHERE `pti-Id` = ? AND (`pts-Expiry` IS NULL OR `pts-Expiry` > CURDATE()) AND `pts-Quantity` > 0'
+		);
+		$wholeProductId = (int)$product['pti-CutFrom'];
+		$wholeQuery->bind_param('i', $wholeProductId);
+		$wholeQuery->execute();
+		$wholeCakesToCut = (int)$wholeQuery->get_result()->fetch_assoc()['whole'];
+		$wholeQuery->close();
+	}
 } catch (mysqli_sql_exception | RuntimeException $exception) {
 	http_response_code(500);
 	die('Product stock could not be loaded: ' . e($exception->getMessage()));
@@ -195,6 +216,10 @@ $categoryUrl = $product['ptc-Id'] !== null
 	<style>
 		.product-facts { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 8px 0 0; color: var(--cl-muted); }
 		.product-facts strong { color: var(--cl-text-2); font-weight: 600; }
+		.product-heading { display: flex; align-items: center; gap: 18px; min-width: 0; }
+		.product-hero { flex: 0 0 auto; width: 132px; aspect-ratio: 4 / 3; border-radius: var(--cl-radius, 12px); object-fit: cover; background: var(--cl-surface-2); border: 1px solid var(--cl-border); display: grid; place-items: center; color: var(--cl-faint); }
+		.product-hero .cl-icon { width: 34px; height: 34px; }
+		@media (max-width: 640px) { .product-heading { align-items: flex-start; } .product-hero { width: 88px; } }
 		.inline-stock-form .cl-field { min-width: 170px; }
 	</style>
 </head>
@@ -204,6 +229,13 @@ $categoryUrl = $product['ptc-Id'] !== null
 	<?php endif; ?>
 	<main class="cl-main">
 		<header class="cl-page-header">
+			<div class="product-heading">
+				<?php $productPhoto = clPhotoUrl($product['pti-Photo'] ?? null); ?>
+				<?php if ($productPhoto !== ''): ?>
+					<img class="product-hero" src="<?= e($productPhoto) ?>" alt="">
+				<?php else: ?>
+					<span class="product-hero" aria-hidden="true"><?= clIcon('box') ?></span>
+				<?php endif; ?>
 			<div>
 				<?= clCrumbs([
 					['Product categories', 'pcat.php?view=inventory' . ($embedded ? '&embedded=1' : '')],
@@ -218,9 +250,24 @@ $categoryUrl = $product['ptc-Id'] !== null
 					<span><strong>Category:</strong> <?php echo e($product['ptc-Category'] ?? 'Uncategorized'); ?></span>
 					<span><strong>Price:</strong> ₱<?php echo e(number_format((float)$product['pti-Price'], 2)); ?></span>
 				</p>
+				<?php if ($isSlice): ?>
+					<p class="product-facts">
+						<span><strong>Cut from:</strong>
+							<a href="pinfo.php?pti-Id=<?= (int)$product['pti-CutFrom'] ?><?= $embedded ? '&amp;embedded=1' : '' ?>"><?= e(trim($product['whole-Name'] . ' ' . ($product['whole-Variant'] ?? ''))) ?></a>,
+							<?= (int)$product['pti-CutYield'] ?> slices per cake (₱<?= e(number_format((float)$product['whole-Price'], 2)) ?> whole)</span>
+						<span><strong>Whole cakes ready to cut:</strong> <?= $wholeCakesToCut ?> (<?= $wholeCakesToCut * (int)$product['pti-CutYield'] ?> slices)</span>
+					</p>
+				<?php elseif ($product['slice-Id'] !== null): ?>
+					<p class="product-facts">
+						<span><strong>Also sold by the slice:</strong>
+							<a href="pinfo.php?pti-Id=<?= (int)$product['slice-Id'] ?><?= $embedded ? '&amp;embedded=1' : '' ?>"><?= e(trim($product['slice-Name'] . ' ' . ($product['slice-Variant'] ?? ''))) ?></a>,
+							<?= (int)$product['slice-Yield'] ?> × ₱<?= e(number_format((float)$product['slice-Price'], 2)) ?></span>
+					</p>
+				<?php endif; ?>
+			</div>
 			</div>
 			<div class="cl-page-actions stock-actions">
-				<a class="cl-btn cl-btn-secondary" href="pos_waste.php">Expired stock</a>
+				<a class="cl-btn cl-btn-secondary" href="pos_waste.php?pti-Id=<?php echo (int)$product['pti-Id']; ?><?php echo $embedded ? '&amp;embedded=1' : ''; ?>">Expired stock</a>
 				<?php if ($canAddStock && !posIsManager()): ?>
 					<button class="cl-btn cl-btn-primary" id="open-stock-dialog" type="button"><?= clIcon('plus') ?>Add stock</button>
 				<?php endif; ?>
@@ -253,7 +300,7 @@ $categoryUrl = $product['ptc-Id'] !== null
 			</div>
 			<div class="cl-table-wrap">
 				<table class="cl-table">
-					<thead><tr><th>Stock ID</th><th class="cl-num">Quantity</th><th>Expiration date</th><th>Retail cashier</th><th>Approved by</th><th>Status</th></tr></thead>
+					<thead><tr><th>Stock ID</th><th class="cl-num">Quantity</th><th>Expiration date</th><th>Retail cashier</th><th><?= $isSlice ? 'Source' : 'Approved by' ?></th><th>Status</th></tr></thead>
 					<tbody>
 					<?php if ($stockResult->num_rows === 0): ?>
 						<tr><td colspan="6" class="cl-empty"><strong>No stock batches</strong>No stock batches have been received for this product.</td></tr>
@@ -264,7 +311,11 @@ $categoryUrl = $product['ptc-Id'] !== null
 								<td class="cl-num cl-strong"><?php echo e($stock['pts-Quantity'] ?? 0); ?></td>
 								<td><?php echo e($stock['pts-Expiry'] ?? 'Not set'); ?></td>
 								<td><?php echo e($stock['cashierName']); ?></td>
-								<td><?php echo e($stock['managerName']); ?></td>
+								<?php if ($stock['pts-CutFromId'] !== null): ?>
+									<td>Cut from whole cake batch #<?= e($stock['pts-CutFromId']) ?> on <?= e(date('M j, Y g:i A', strtotime((string)$stock['pts-CutAt']))) ?></td>
+								<?php else: ?>
+									<td><?php echo e($stock['managerName']); ?></td>
+								<?php endif; ?>
 								<td><span class="cl-tag cl-tag-success status-stock"><?php echo e($stock['stock-status']); ?></span></td>
 							</tr>
 						<?php endwhile; ?>

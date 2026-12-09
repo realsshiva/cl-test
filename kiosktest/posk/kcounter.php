@@ -301,9 +301,13 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
 			$conn->commit();
 			$transactionStarted = false;
 
-			// The receipt prints next; from there the cashier continues to Order Pending.
-			$redirect = 'kreceipt.php?transactionId=' . $transactionId . '&autoPrint=1';
-			$flash = null;
+			// Back to the Counter: the receipt prints there from a hidden frame (assets/kprint.js).
+			$redirect = 'kcounter.php';
+			$flash = [
+				'type' => 'success',
+				'text' => 'Order #' . (int)$order['kcm-OrderTicketNo'] . ' paid (' . $invoiceNo . ') and moved to Order Pending.',
+				'printTransactionId' => $transactionId,
+			];
 		} else {
 			throw new InvalidArgumentException('That action is not available.');
 		}
@@ -405,7 +409,17 @@ $canCheckout = $canPay && $selected && $lines !== [] && $totalCents > 0;
 			</div>
 		</header>
 		<?php if ($flash && $flash['text'] !== ''): ?>
-			<div class="cl-alert cl-alert-<?= $flash['type'] === 'success' ? 'success' : 'danger' ?>" role="<?= $flash['type'] === 'success' ? 'status' : 'alert' ?>"><?= kioskEscape($flash['text']) ?></div>
+			<div class="cl-alert cl-alert-<?= $flash['type'] === 'success' ? 'success' : 'danger' ?> ks-flash" role="<?= $flash['type'] === 'success' ? 'status' : 'alert' ?>">
+				<span><?= kioskEscape($flash['text']) ?></span>
+				<?php if (!empty($flash['printTransactionId'])):
+					$receiptUrl = KIOSK_BASE . '/posk/kreceipt.php?transactionId=' . (int)$flash['printTransactionId']; ?>
+					<span data-auto-print-receipt="<?= kioskEscape($receiptUrl) ?>" data-print-status="checkout-print-status"></span>
+					<button class="cl-btn cl-btn-secondary cl-btn-sm" type="button" data-print-receipt="<?= kioskEscape($receiptUrl) ?>" data-print-status="checkout-print-status" title="Use when the printer jammed or ran out of paper"><?= clIcon('print') ?>Reprint</button>
+				<?php endif; ?>
+			</div>
+			<?php if (!empty($flash['printTransactionId'])): ?>
+				<p class="cl-alert cl-alert-info" id="checkout-print-status" role="status" aria-live="polite" hidden></p>
+			<?php endif; ?>
 		<?php endif; ?>
 		<?php if ($loadError !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?= kioskEscape($loadError) ?></div><?php endif; ?>
 		<?php if (!$canPay): ?>

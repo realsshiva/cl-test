@@ -325,7 +325,7 @@ if ($loadError === '') {
 								+ (error instanceof Error ? error.message : 'check browser print settings.');
 						}
 					});
-					frame.src = '../postest/receipt.php?invoiceNo=' + encodeURIComponent(invoice);
+					frame.src = 'sreceipt.php?invoiceNo=' + encodeURIComponent(invoice);
 					document.body.appendChild(frame);
 				});
 			});

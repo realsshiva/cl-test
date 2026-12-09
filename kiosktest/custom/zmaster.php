@@ -1,8 +1,8 @@
 <?php
 // zmaster.php - Z-Report of the kiosk counter (m17.2-shift_zmaster).
-// One report per business date, made of the day's two cashier shifts.
+// One report per business date, made of the day's cashier shifts (up to KIOSK_MAX_SHIFTS).
 //   Owner:   sees the report of any date, however many shifts are open or closed.
-//   Cashier: sees it only once both cashier shifts of the date are closed.
+//   Cashier: sees it once at least KIOSK_MIN_SHIFTS_FOR_Z shifts of the date are closed and none is open.
 // There is no X-report: an unfinished day is never shown to a cashier.
 require_once __DIR__ . '/../kiosk_auth.php';
 kioskRequireLogin();
@@ -38,7 +38,7 @@ $ready = $state ? $state['ready'] : false;
 // The only place that decides who sees the figures.
 $canView = $state !== null && ($isOwner || $ready);
 $canPrint = $canView && $shiftCount > 0;
-$slotCount = max(KIOSK_MAX_SHIFTS, $shiftCount);
+$slotCount = max(KIOSK_MIN_SHIFTS_FOR_Z, $shiftCount);
 $hasOpenShift = $shiftCount > $closedCount;
 
 function zTime($value): string
@@ -65,7 +65,7 @@ function zFigure(string $label, string $value, string $class = ''): string
 		.z-report { display: grid; gap: 20px; }
 		.z-report .ks-figures { grid-template-columns: 1fr; }
 		.z-print-head, .z-print-foot { display: none; }
-		.z-shifts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; }
+		.z-shifts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 32px; }
 		.z-shift h3 { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 4px; font-size: 1rem; }
 		.z-note { margin: 12px 0 0; color: var(--cl-muted); font-size: .9rem; }
 		.z-empty { margin: 0; padding: 18px 0; color: var(--cl-muted); }
@@ -113,7 +113,7 @@ function zFigure(string $label, string $value, string $class = ''): string
 			<div>
 				<p class="cl-eyebrow">Kiosk</p>
 				<h1 class="cl-title">Z-Report</h1>
-				<p class="cl-subtitle">End-of-day report of the kiosk counter. It combines the two cashier shifts of a business date and carries the accumulated grand total.</p>
+				<p class="cl-subtitle">End-of-day report of the kiosk counter. It combines the cashier shifts of a business date (<?= KIOSK_MIN_SHIFTS_FOR_Z ?> to <?= KIOSK_MAX_SHIFTS ?>) and carries the accumulated grand total.</p>
 			</div>
 			<?php if ($canPrint): ?>
 				<div class="cl-page-actions">
@@ -143,16 +143,16 @@ function zFigure(string $label, string $value, string $class = ''): string
 						<h2 class="cl-card-title" id="z-wait-heading">Z-report of <?= kioskEscape($dateLabel) ?> is not ready yet</h2>
 					</div>
 				</div>
-				<p class="cl-muted">The Z-report shows once both cashier shifts of the day are closed. A shift closes when its cashier counts the cash and logs out.</p>
-				<p class="z-wait-count"><?= (int)$closedCount ?> of <?= KIOSK_MAX_SHIFTS ?> <small>shifts closed so far</small></p>
+				<p class="cl-muted">The Z-report shows once at least <?= KIOSK_MIN_SHIFTS_FOR_Z ?> cashier shifts of the day are closed and no shift is still open (up to <?= KIOSK_MAX_SHIFTS ?> shifts a day). A shift closes when its cashier counts the cash and logs out.</p>
+				<p class="z-wait-count"><?= (int)$closedCount ?> of <?= (int)$shiftCount ?> <small>opened shifts closed so far (at least <?= KIOSK_MIN_SHIFTS_FOR_Z ?> needed)</small></p>
 			</section>
 		<?php else: ?>
 			<?php if ($ready): ?>
-				<p class="cl-alert cl-alert-success" role="status">Both cashier shifts of <?= kioskEscape($dateLabel) ?> are closed. This Z-report is final.</p>
+				<p class="cl-alert cl-alert-success" role="status">All <?= (int)$shiftCount ?> cashier shifts of <?= kioskEscape($dateLabel) ?> are closed. This Z-report is ready to print.</p>
 			<?php elseif ($shiftCount === 0): ?>
 				<p class="cl-alert cl-alert-info" role="status">No cashier shift was opened on <?= kioskEscape($dateLabel) ?>.</p>
 			<?php else: ?>
-				<p class="cl-alert cl-alert-warning" role="status"><?= (int)$closedCount ?> of <?= KIOSK_MAX_SHIFTS ?> cashier shifts are closed. As the owner you can already see the figures; cashiers see this report once both shifts are closed.</p>
+				<p class="cl-alert cl-alert-warning" role="status"><?= (int)$closedCount ?> of <?= (int)$shiftCount ?> cashier shifts are closed. As the owner you can already see the figures; cashiers see this report once at least <?= KIOSK_MIN_SHIFTS_FOR_Z ?> shifts are closed and none is still open.</p>
 			<?php endif; ?>
 
 			<?php $summary = $state['summary']; $grandTotal = $state['grandTotal']; ?>
@@ -162,11 +162,11 @@ function zFigure(string $label, string $value, string $class = ''): string
 					<p class="z-print-title">Kiosk Z-Report</p>
 					<p>Business date: <?= kioskEscape($dateLabel) ?></p>
 					<p>Printed: <?= kioskEscape(date('M j, Y g:i A')) ?></p>
-					<?php if (!$ready): ?><p><?= (int)$closedCount ?> of <?= KIOSK_MAX_SHIFTS ?> shifts closed</p><?php endif; ?>
+					<?php if (!$ready): ?><p><?= (int)$closedCount ?> of <?= (int)$shiftCount ?> shifts closed</p><?php endif; ?>
 				</div>
 
 				<section class="cl-card" aria-labelledby="z-shifts-heading">
-					<div class="cl-card-header"><h2 class="cl-card-title" id="z-shifts-heading">Shift breakdown (<?= KIOSK_MAX_SHIFTS ?> shifts)</h2></div>
+					<div class="cl-card-header"><h2 class="cl-card-title" id="z-shifts-heading">Shift breakdown (<?= (int)$shiftCount ?> <?= $shiftCount === 1 ? 'shift' : 'shifts' ?>)</h2></div>
 					<div class="z-shifts">
 						<?php for ($slot = 0; $slot < $slotCount; $slot++): ?>
 							<?php $report = $state['shifts'][$slot] ?? null; ?>

@@ -3,7 +3,9 @@
 // Counter and reprinted from Order Pending or Records. Standard and custom cakes are listed
 // together; items voided after checkout are shown and deducted.
 //   ?transactionId=12            the receipt of that transaction
-//   &autoPrint=1                 open the print dialog straight away (used after payment)
+//   &autoPrint=1                 open the print dialog straight away
+//   &copy=1                      a reprint: stamped REPRINT - COPY with the reprint time and cashier
+// After payment the Counter prints it from a hidden frame (assets/kprint.js).
 require_once __DIR__ . '/../kiosk_auth.php';
 kioskRequireLogin();
 
@@ -56,6 +58,7 @@ if (!$transactionId || $transactionId < 1) {
 
 $paidCents = $transaction ? kioskAmountToCents($transaction['ktm-AmountDue']) : 0;
 $autoPrint = $loadError === '' && ($_GET['autoPrint'] ?? '') === '1';
+$isCopy = ($_GET['copy'] ?? '') === '1';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -101,6 +104,7 @@ $autoPrint = $loadError === '' && ($_GET['autoPrint'] ?? '') === '1';
 		.item-void { font-style: italic; }
 		.receipt .total-line { margin: 3px 0; }
 		.total-due { margin-top: 5px; font-size: 10px; font-weight: 700; }
+		.receipt-copy-note { margin: 0 0 6px; text-align: center; font-size: .9em; }
 		.receipt-stamp { margin: 6px 0; padding: 3px; border: 1px solid currentColor; text-align: center; font-weight: 700; }
 		.receipt-footer { margin-top: 10px; text-align: center; }
 		.receipt-footer p { margin: 3px 0; }
@@ -169,6 +173,10 @@ $autoPrint = $loadError === '' && ($_GET['autoPrint'] ?? '') === '1';
 					<p><strong>Address:</strong> <?= kioskEscape($transaction['kcm-ClientAddress']) ?></p>
 				<?php endif; ?>
 			</section>
+			<?php if ($isCopy): ?>
+				<p class="receipt-stamp">REPRINT - COPY</p>
+				<p class="receipt-copy-note">Reprinted <?= kioskEscape(date('M j, Y g:i A')) ?><?= ($_SESSION['kiosk_user_name'] ?? '') !== '' ? ' by ' . kioskEscape($_SESSION['kiosk_user_name']) : '' ?></p>
+			<?php endif; ?>
 			<?php if ((string)$transaction['ktm-Status'] === 'Voided Order'): ?>
 				<p class="receipt-stamp">VOIDED ORDER</p>
 			<?php endif; ?>

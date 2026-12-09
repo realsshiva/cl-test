@@ -151,7 +151,7 @@ $summary = $report['summary'] ?? null;
 			<p><strong>Z-Counter:</strong> <?= e($zReport['dzm-zReportID']) ?></p>
 			<p><strong>Generated At:</strong> <?= e($generatedAt) ?></p>
 			<hr class="rule">
-			<p class="section-title">SHIFT BREAKDOWN (2 SHIFTS)</p>
+			<p class="section-title">SHIFT BREAKDOWN (<?= count($report['shifts']) ?> SHIFTS)</p>
 			<?php foreach ($report['shifts'] as $index => $shiftReport): ?>
 				<p><strong>Shift #<?= $index + 1 ?> - <?= e($shiftReport['shift']['ua-fullName']) ?></strong></p>
 				<div class="row"><span>Net Sales (Non-VAT):</span><span><?= e(receiptMoney($shiftReport['netSalesCents'])) ?></span></div>

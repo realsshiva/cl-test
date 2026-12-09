@@ -23,6 +23,7 @@ $error = '';
 $businessDate = '';
 $shiftCount = 0;
 $nextShiftNumber = 1;
+$dayClosed = false;   // today's Z-report is generated: the business day is finished
 $csrfToken = posCsrfToken();
 
 try {
@@ -32,6 +33,14 @@ try {
 		throw new RuntimeException('The database did not return its current business date.');
 	}
 	$businessDate = (string)$dateRow['businessDate'];
+	$zReportExists = static function (mysqli $conn, string $businessDate): bool {
+		$statement = $conn->prepare('SELECT 1 FROM `m17-day_zmaster` WHERE `dzm-BusinessDate` = ? LIMIT 1');
+		$statement->bind_param('s', $businessDate);
+		$statement->execute();
+		$exists = $statement->get_result()->num_rows > 0;
+		$statement->close();
+		return $exists;
+	};
 
 	if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 		$submittedToken = $_POST['csrf_token'] ?? '';
@@ -74,10 +83,14 @@ try {
 				$countQuery->execute();
 				$shiftCount = (int)$countQuery->get_result()->fetch_assoc()['shiftCount'];
 				$countQuery->close();
-				if ($shiftCount >= 2) {
+				if ($shiftCount >= POS_MAX_SHIFTS) {
 					$conn->rollback();
 					$transactionStarted = false;
-					$error = 'Both cashier shifts for today are already recorded.';
+					$error = 'All ' . POS_MAX_SHIFTS . ' cashier shifts for today are already recorded.';
+				} elseif ($zReportExists($conn, $businessDate)) {
+					$conn->rollback();
+					$transactionStarted = false;
+					$error = "Today's Z-report has already been generated, so no new shift can be opened today.";
 				} else {
 					$openingCash = posCentsToDecimal($openingCashCents);
 					$insert = $conn->prepare(
@@ -118,6 +131,7 @@ try {
 	$shiftCount = (int)$countQuery->get_result()->fetch_assoc()['shiftCount'];
 	$countQuery->close();
 	$nextShiftNumber = $shiftCount + 1;
+	$dayClosed = $zReportExists($conn, $businessDate);
 } catch (mysqli_sql_exception | RuntimeException $exception) {
 	error_log('POS opening shift failed: ' . $exception->getMessage());
 	http_response_code(500);
@@ -147,11 +161,15 @@ try {
 			<h1 class="cl-auth-title" id="opening-cash-heading">Opening Cash</h1>
 			<p class="cl-auth-subtitle">Welcome, <?= posEscape($_SESSION['pos_user_name'] ?? '') ?>. Enter the cash in the drawer to open today's shift.</p>
 			<p class="shift-facts">
-				<span class="cl-tag cl-tag-accent">Shift #<?= (int)$nextShiftNumber ?> of 2</span>
+				<?php if ($shiftCount < POS_MAX_SHIFTS && !$dayClosed): ?>
+					<span class="cl-tag cl-tag-accent">Shift #<?= (int)$nextShiftNumber ?> of up to <?= POS_MAX_SHIFTS ?></span>
+				<?php endif; ?>
 				<span class="cl-tag cl-tag-neutral cl-tag-plain">Business date <?= posEscape($businessDate) ?></span>
 			</p>
 			<?php if ($error !== ''): ?><p class="cl-alert cl-alert-danger" role="alert"><?= posEscape($error) ?></p><?php endif; ?>
-			<?php if ($shiftCount < 2): ?>
+			<?php if ($dayClosed): ?>
+				<p class="cl-alert cl-alert-warning">Today's Z-report has already been generated, so the business day is closed. Contact the Owner if a shift needs assistance.</p>
+			<?php elseif ($shiftCount < POS_MAX_SHIFTS): ?>
 				<form method="post">
 					<input type="hidden" name="csrf_token" value="<?= posEscape($csrfToken) ?>">
 					<div class="cl-field">
@@ -161,7 +179,7 @@ try {
 					<button class="cl-btn cl-btn-primary cl-btn-lg cl-btn-block" type="submit">Open Shift</button>
 				</form>
 			<?php else: ?>
-				<p class="cl-alert cl-alert-warning">Only two cashier shifts are allowed per business date. Contact the Owner if a shift needs assistance.</p>
+				<p class="cl-alert cl-alert-warning">Only <?= POS_MAX_SHIFTS ?> cashier shifts are allowed per business date. Contact the Owner if a shift needs assistance.</p>
 			<?php endif; ?>
 			<div class="shift-links">
 				<a class="cl-btn cl-btn-secondary cl-btn-block" href="pxreport.php?range=today"><?= clIcon('receipt') ?>View today's X-reports</a>

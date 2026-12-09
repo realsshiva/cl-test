@@ -42,7 +42,7 @@ if ($rcategoryId !== '') {
 
 $recipes = [];
 if ($rcategoryId !== '') {
-    $q = $conn->prepare('SELECT `rec-Id`,`rec-Name` FROM `m22-recipe_master` WHERE `reccat-Id` = ? ORDER BY `rec-Name` ASC');
+    $q = $conn->prepare('SELECT `rec-Id`,`rec-Name`,`rec-PhotoPath` FROM `m22-recipe_master` WHERE `reccat-Id` = ? ORDER BY `rec-Name` ASC');
     $q->bind_param('s', $rcategoryId);
     $q->execute();
     $res = $q->get_result();
@@ -61,14 +61,16 @@ if ($rcategoryId !== '') {
     <title><?php echo htmlspecialchars($rcategoryName ?: 'Items', ENT_QUOTES, 'UTF-8'); ?> · CakeLab Inventory</title>
     <?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
     <style>
-        .recipe-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
-        .cl-card.recipe-card { display: flex; flex-direction: row; align-items: center; gap: 14px; min-width: 0; min-height: 76px; padding: 14px 16px; }
-        .recipe-image { display: grid; flex: 0 0 44px; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--cl-accent-soft); color: var(--cl-accent); }
-        .recipe-image .cl-icon { width: 22px; height: 22px; }
-        .recipe-name { min-width: 0; color: var(--cl-ink); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-        button.add-card { justify-content: flex-start; height: auto; border: 1px dashed var(--cl-border-strong); background: var(--cl-surface-2); box-shadow: none; font-weight: 600; text-align: left; white-space: normal; }
+        /* Photo cards: the recipe's photo on top (a whisk when it has none), its name below. */
+        .recipe-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+        .cl-card.recipe-card { display: flex; flex-direction: column; align-items: stretch; gap: 0; min-width: 0; padding: 0; overflow: hidden; }
+        .recipe-image { display: grid; place-items: center; aspect-ratio: 4 / 3; background: var(--cl-accent-soft); color: var(--cl-accent); }
+        .recipe-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
+        .recipe-image .cl-icon { width: 34px; height: 34px; opacity: .6; }
+        .recipe-name { min-width: 0; padding: 12px 14px 14px; color: var(--cl-ink); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+        button.add-card { height: auto; border: 1px dashed var(--cl-border-strong); background: var(--cl-surface-2); box-shadow: none; font-weight: 600; text-align: left; white-space: normal; }
         button.add-card:hover:not(:disabled) { border-color: var(--cl-accent); background: var(--cl-accent-soft); }
-        .add-card .recipe-image { background: var(--cl-surface); border: 1px dashed var(--cl-border-strong); }
+        .add-card .recipe-image { background: var(--cl-surface); border-bottom: 1px dashed var(--cl-border-strong); }
         .add-card .recipe-name { color: var(--cl-text-2); }
         .dialog-title { margin: 0 0 16px; }
     </style>
@@ -89,7 +91,8 @@ if ($rcategoryId !== '') {
             <div class="recipe-grid">
                 <?php foreach ($recipes as $recipe): ?>
                     <a class="cl-card recipe-card" href="/cl-test/invtest/rmaster.php?rec-Id=<?= rawurlencode($recipe['rec-Id']) ?>">
-                        <span class="recipe-image" aria-hidden="true"><?= clIcon('whisk') ?></span>
+                        <?php $photoUrl = invtestRecipePhotoUrl($recipe['rec-PhotoPath'] ?? null); ?>
+                        <span class="recipe-image" aria-hidden="true"><?php if ($photoUrl !== ''): ?><img src="<?= htmlspecialchars($photoUrl, ENT_QUOTES, 'UTF-8') ?>" alt="" loading="lazy"><?php else: ?><?= clIcon('whisk') ?><?php endif; ?></span>
                         <span class="recipe-name"><?= htmlspecialchars($recipe['rec-Name'], ENT_QUOTES, 'UTF-8') ?></span>
                     </a>
                 <?php endforeach; ?>

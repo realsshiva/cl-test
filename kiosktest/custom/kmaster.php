@@ -286,8 +286,9 @@ $readyCount = count(array_filter($orders, static fn(array $order): bool => $orde
 						<a href="<?= KIOSK_BASE ?>/kdispatchreceiver.php">Dispatch Receiving</a>.
 					</div>
 				<?php endif; ?>
+				<p class="cl-alert cl-alert-info" id="reprint-status" role="status" aria-live="polite" hidden></p>
 				<div class="ks-footer-actions">
-					<a class="cl-btn cl-btn-secondary" href="<?= KIOSK_BASE ?>/posk/kreceipt.php?transactionId=<?= (int)$selectedId ?>" target="_blank" rel="noopener"><?= clIcon('print') ?>Receipt</a>
+					<button class="cl-btn cl-btn-secondary" type="button" data-print-receipt="<?= KIOSK_BASE ?>/posk/kreceipt.php?transactionId=<?= (int)$selectedId ?>&amp;copy=1" data-print-status="reprint-status"><?= clIcon('print') ?>Reprint copy</button>
 					<button class="cl-btn cl-btn-primary" type="button" id="finish-button" <?= $selected['ready'] ? '' : 'disabled' ?>><?= clIcon('check') ?>Finish order</button>
 				</div>
 			<?php endif; ?>

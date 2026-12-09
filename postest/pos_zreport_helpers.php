@@ -13,6 +13,15 @@ function posValidateBusinessDate(string $businessDate): string
 	return $businessDate;
 }
 
+// The day's Z-report needs at least POS_MIN_SHIFTS_FOR_Z cashier shifts (at most POS_MAX_SHIFTS),
+// all of them closed: no shift of the date may still be open.
+function posZShiftsReady(int $shiftCount, int $closedCount): bool
+{
+	return $shiftCount >= POS_MIN_SHIFTS_FOR_Z
+		&& $shiftCount <= POS_MAX_SHIFTS
+		&& $closedCount === $shiftCount;
+}
+
 function posIsDailyZReportReady(string $businessDate): bool
 {
 	global $conn;
@@ -28,8 +37,7 @@ function posIsDailyZReportReady(string $businessDate): bool
 	$counts = $statement->get_result()->fetch_assoc();
 	$statement->close();
 	return $counts !== null
-		&& (int)$counts['shiftCount'] === 2
-		&& (int)$counts['closedCount'] === 2;
+		&& posZShiftsReady((int)$counts['shiftCount'], (int)$counts['closedCount']);
 }
 
 function posGetDailyZSummary(array $shiftReports): array
@@ -110,8 +118,7 @@ function posGetDailyZState(string $businessDate): array
 		'SELECT `sxm-shiftId`, `sxm-status`, `dzm-zReportID`
 		 FROM `m16_shift_xmaster`
 		 WHERE `sxm-businessDate` = ?
-		 ORDER BY `sxm-shiftId` ASC
-		 LIMIT 3'
+		 ORDER BY `sxm-shiftId` ASC'
 	);
 	$shiftQuery->bind_param('s', $businessDate);
 	$shiftQuery->execute();
@@ -142,14 +149,19 @@ function posGetDailyZState(string $businessDate): array
 	return [
 		'businessDate' => $businessDate,
 		'shifts' => $shiftReports,
-		'summary' => posGetDailyZSummary(array_slice($shiftReports, 0, 2)),
+		'summary' => posGetDailyZSummary($shiftReports),
 		'zReport' => $zReport ?: null,
-		'ready' => count($shiftRows) === 2
-			&& (int)array_sum(array_map(
-				static fn(array $shift): int => strtolower((string)$shift['sxm-status']) === 'closed' ? 1 : 0,
-				$shiftRows
-			)) === 2,
+		'closedCount' => posCountClosedShifts($shiftRows),
+		'ready' => posZShiftsReady(count($shiftRows), posCountClosedShifts($shiftRows)),
 	];
+}
+
+function posCountClosedShifts(array $shiftRows): int
+{
+	return count(array_filter(
+		$shiftRows,
+		static fn(array $shift): bool => strtolower((string)$shift['sxm-status']) === 'closed'
+	));
 }
 
 function posGetPreviousUnreportedNetSalesCents(string $businessDate): int
@@ -189,6 +201,16 @@ function posGetOrCreateDailyZReport(string $businessDate): array
 	global $conn;
 	$businessDate = posValidateBusinessDate($businessDate);
 	$transactionStarted = false;
+	// The same lock as opening a shift (opening_cash.php): no shift can be opened while the day is closed.
+	$lockName = 'pos-shift-' . $businessDate;
+	$lockQuery = $conn->prepare('SELECT GET_LOCK(?, 5) AS `lockAcquired`');
+	$lockQuery->bind_param('s', $lockName);
+	$lockQuery->execute();
+	$lockAcquired = (int)$lockQuery->get_result()->fetch_assoc()['lockAcquired'] === 1;
+	$lockQuery->close();
+	if (!$lockAcquired) {
+		throw new RuntimeException('A shift is being opened right now. Wait a moment and try again.');
+	}
 	try {
 		$conn->begin_transaction();
 		$transactionStarted = true;
@@ -208,12 +230,9 @@ function posGetOrCreateDailyZReport(string $businessDate): array
 		}
 		$shiftQuery->close();
 
-		if (count($shiftRows) !== 2
-			|| count(array_filter(
-				$shiftRows,
-				static fn(array $shift): bool => strtolower((string)$shift['sxm-status']) === 'closed'
-			)) !== 2) {
-			throw new RuntimeException('The Z-report is available only after exactly two cashier shifts are closed.');
+		if (!posZShiftsReady(count($shiftRows), posCountClosedShifts($shiftRows))) {
+			throw new RuntimeException('The Z-report is available once at least ' . POS_MIN_SHIFTS_FOR_Z
+				. ' cashier shifts are closed and no shift of the day is still open.');
 		}
 
 		$existingQuery = $conn->prepare(
@@ -239,7 +258,7 @@ function posGetOrCreateDailyZReport(string $businessDate): array
 			$zReportId = (int)$zReport['dzm-zReportID'];
 			foreach ($shiftRows as $shift) {
 				if ((int)$shift['dzm-zReportID'] !== $zReportId) {
-					throw new RuntimeException('The saved Z-report is not linked to both cashier shifts.');
+					throw new RuntimeException('The saved Z-report is not linked to every cashier shift of the day.');
 				}
 			}
 			$conn->commit();
@@ -308,9 +327,9 @@ function posGetOrCreateDailyZReport(string $businessDate): array
 		);
 		$linkShifts->bind_param('is', $zReportId, $businessDate);
 		$linkShifts->execute();
-		if ($linkShifts->affected_rows !== 2) {
+		if ($linkShifts->affected_rows !== count($shiftRows)) {
 			$linkShifts->close();
-			throw new RuntimeException('The Z-report could not be linked to both cashier shifts.');
+			throw new RuntimeException('The Z-report could not be linked to every cashier shift of the day.');
 		}
 		$linkShifts->close();
 		$conn->commit();
@@ -342,5 +361,10 @@ function posGetOrCreateDailyZReport(string $businessDate): array
 			$conn->rollback();
 		}
 		throw $exception;
+	} finally {
+		$releaseLock = $conn->prepare('SELECT RELEASE_LOCK(?)');
+		$releaseLock->bind_param('s', $lockName);
+		$releaseLock->execute();
+		$releaseLock->close();
 	}
 }

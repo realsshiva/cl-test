@@ -1756,3 +1756,17 @@ body::before {
 .cake-category-stage {
     min-height: calc(100vh - 10rem);
 }
+
+/* Standard cakes: real photos in the item cards and on the chosen-cake panel. */
+.cake-item-card__photo,
+.cake-detail-product__photo {
+    overflow: hidden;
+}
+
+.cake-item-card__photo img,
+.cake-detail-product__photo img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+}

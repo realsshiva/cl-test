@@ -96,12 +96,14 @@ try {
 		);
 	}
 	$finishedGoods = $conn->query(
-		'SELECT fg.`fgm-Id`, b.`prodbatch-Name`, fg.`fgm-QtyStock`, fg.`fgm-ExpiryDate`, fg.`fgm-Status`,
+		'SELECT fg.`fgm-Id`, b.`prodbatch-Name`, r.`rec-PhotoPath`, fg.`fgm-QtyStock`, fg.`fgm-ExpiryDate`, fg.`fgm-Status`,
 		        COALESCE(pd.`pending-qty`, 0) AS `pending-qty`,
 		        fg.`fgm-QtyStock` - COALESCE(pd.`pending-qty`, 0) AS `available-qty`
 		 FROM `m4-finishedgoods_master` fg
 		 JOIN `m33-production_log` pl ON pl.`prodlog-Id` = fg.`prodlog-Id`
 		 JOIN `m3-production_batch` b ON b.`prodbatch-Id` = pl.`prodbatch-Id`
+		 LEFT JOIN `m222-recipe_variant3` v ON v.`recvar-Id` = b.`recvar-Id`
+		 LEFT JOIN `m22-recipe_master` r ON r.`rec-Id` = v.`rec-Id`
 		 LEFT JOIN (
 		 	SELECT `fgm-Id`, SUM(`dl-QtyToSend`) AS `pending-qty`
 		 	FROM `m8-dispatch_log`
@@ -155,7 +157,7 @@ try {
 			<?php else: ?>
 				<?php while ($finishedGood = $finishedGoods->fetch_assoc()): ?>
 					<tr>
-						<td class="cl-strong"><?php echo e($finishedGood['prodbatch-Name']); ?></td>
+						<td class="cl-strong"><?php echo invtestRecipeThumbName($finishedGood['rec-PhotoPath'] ?? null, (string)$finishedGood['prodbatch-Name']); ?></td>
 						<td class="cl-num">
 							<span class="qty-cell">
 								<?php if ((int)$finishedGood['pending-qty'] > 0): ?>

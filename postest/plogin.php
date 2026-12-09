@@ -89,7 +89,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     <?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('pos'); ?>
 </head>
 <body>
-    <?php $zReportHint = $zReportReady ? "Print today's Z-report." : ($zReportStatusError !== '' ? $zReportStatusError : 'Available after both cashier shifts have closed.'); ?>
+    <?php $zReportHint = $zReportReady ? "Print today's Z-report." : ($zReportStatusError !== '' ? $zReportStatusError : 'Available once at least ' . POS_MIN_SHIFTS_FOR_Z . ' cashier shifts are closed and none is still open.'); ?>
     <div class="cl-login" data-system="pos">
         <main class="cl-login-main">
             <div class="cl-login-card">

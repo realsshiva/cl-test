@@ -327,7 +327,7 @@ $viewSubtitles = [
 										<td class="kiosk-nowrap"><?= kioskEscape($paymentModeLabels[$mode] ?? $mode) ?><?php if (trim((string)$transaction['ktm-ReferenceNo']) !== ''): ?><br><small class="cl-muted">Ref. <?= kioskEscape($transaction['ktm-ReferenceNo']) ?></small><?php endif; ?></td>
 										<td><span class="cl-tag <?= $statusTone ?>"><?= kioskEscape($status) ?></span></td>
 										<td><?= kioskEscape($transaction['cashierName']) ?></td>
-										<td><a class="cl-btn cl-btn-secondary cl-btn-sm" href="<?= KIOSK_BASE ?>/posk/kreceipt.php?transactionId=<?= (int)$transaction['ktm-TransactionId'] ?>" target="_blank" rel="noopener"><?= clIcon('receipt') ?>Receipt</a></td>
+										<td><a class="cl-btn cl-btn-secondary cl-btn-sm" href="<?= KIOSK_BASE ?>/posk/kreceipt.php?transactionId=<?= (int)$transaction['ktm-TransactionId'] ?>&amp;copy=1" target="_blank" rel="noopener"><?= clIcon('receipt') ?>Receipt copy</a></td>
 									</tr>
 								<?php endforeach; ?>
 							<?php endif; ?>

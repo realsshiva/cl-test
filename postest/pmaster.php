@@ -67,7 +67,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             $error = 'Choose a valid product to edit.';
         } else {
             $existingProductQuery = $conn->prepare(
-                'SELECT p.`pti-Id`, p.`pti-Name`, p.`pti-Variant`,
+                'SELECT p.`pti-Id`, p.`pti-Name`, p.`pti-Variant`, p.`pti-CutFrom`,
+                        slice.`pti-Id` AS slice_id, slice.`pti-CutYield` AS slice_yield,
                         EXISTS (
                             SELECT 1
                             FROM `m22-recipe_master` r
@@ -81,6 +82,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                               )
                         ) AS is_bakeshop
                  FROM `m10.1-product_information` p
+                 LEFT JOIN `m10.1-product_information` slice ON slice.`pti-CutFrom` = p.`pti-Id`
                  WHERE p.`pti-Id` = ? AND p.`ptc-Id` = ?
                  LIMIT 1'
             );
@@ -95,8 +97,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
             } else {
                 $editIsExternal = !(bool)$existingProduct['is_bakeshop'];
                 if ($error === '') {
+                    // A slice costs exactly its whole cake's price / slices per cake, so the whole cake's
+                    // price sets both, in steps that keep the slice price in whole ₱5.
+                    $sliceId = $existingProduct['slice_id'] !== null ? (int)$existingProduct['slice_id'] : null;
+                    $sliceYield = (int)($existingProduct['slice_yield'] ?? 0);
+                    $priceCents = is_numeric($productPrice) ? (int)round((float)$productPrice * 100) : 0;
                     if ($productPrice === '' || !is_numeric($productPrice) || (float)$productPrice < 0 || (float)$productPrice > 99999999.99) {
                         $error = 'Enter a valid product price from 0.00 to 99999999.99.';
+                    } elseif ($existingProduct['pti-CutFrom'] !== null) {
+                        $error = 'A slice is priced from its whole cake. Change the price of the whole cake instead.';
+                    } elseif ($sliceId !== null && $sliceYield > 0 && $priceCents % ($sliceYield * 500) !== 0) {
+                        $error = 'This cake is also sold by the slice: enter a price in steps of ₱'
+                            . ($sliceYield * 5) . ' so each of its ' . $sliceYield . ' slices costs a whole ₱5 step.';
                     } elseif ($editIsExternal && ($editProductName === '' || strlen($editProductName) > 50)) {
                         $error = 'Enter a product name no longer than 50 characters.';
                     } elseif ($editIsExternal && strlen($editProductVariant) > 50) {
@@ -119,9 +131,21 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
                             );
                             $update->bind_param('dii', $price, $editProductId, $categoryId);
                         }
+                        $conn->begin_transaction();
                         $update->execute();
                         $update->close();
-                        $success = 'Product updated.';
+                        if ($sliceId !== null && $sliceYield > 0) {
+                            $slicePrice = number_format($priceCents / $sliceYield / 100, 2, '.', '');
+                            $sliceUpdate = $conn->prepare(
+                                'UPDATE `m10.1-product_information` SET `pti-Price` = ? WHERE `pti-Id` = ?'
+                            );
+                            $sliceUpdate->bind_param('si', $slicePrice, $sliceId);
+                            $sliceUpdate->execute();
+                            $sliceUpdate->close();
+                        }
+                        $conn->commit();
+                        $success = $sliceId !== null ? 'Product updated. Its slice price is now ₱'
+                            . number_format($priceCents / max($sliceYield, 1) / 100, 2) . '.' : 'Product updated.';
                         $editingProduct = false;
                     }
                 }
@@ -399,8 +423,9 @@ $productsQuery->close();
                         data-product-price="<?= e($product['pti-Price']) ?>"
                         data-is-external="<?= $product['is_external'] ? '1' : '0' ?>"
                     >
-                        <?php if ($product['pti-Photo'] !== null && $product['pti-Photo'] !== ''): ?>
-                            <img class="product-photo" src="<?= e($product['pti-Photo']) ?>" alt="">
+                        <?php $productPhoto = clPhotoUrl($product['pti-Photo'] ?? null); ?>
+                        <?php if ($productPhoto !== ''): ?>
+                            <img class="product-photo" src="<?= e($productPhoto) ?>" alt="" loading="lazy">
                         <?php else: ?>
                             <span class="product-photo" aria-hidden="true"><?= clIcon('box') ?></span>
                         <?php endif; ?>

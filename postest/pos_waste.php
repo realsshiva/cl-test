@@ -15,6 +15,28 @@ function wasteMoney($amount): string
 
 $embedded = ($_GET['embedded'] ?? '') === '1';
 $error = '';
+
+// One product's expired stock (opened from its page in Supply → Inventory), or all products.
+$productFilterInput = $_GET['pti-Id'] ?? '';
+$productFilterId = is_string($productFilterInput) ? (int)filter_var($productFilterInput, FILTER_VALIDATE_INT) : 0;
+$productFilter = null;
+if ($productFilterId > 0) {
+	$productLookup = $conn->prepare(
+		'SELECT p.`pti-Id`, p.`pti-Name`, p.`pti-Variant`, p.`ptc-Id`, c.`ptc-Category`
+		 FROM `m10.1-product_information` p
+		 LEFT JOIN `m10-product_category` c ON c.`ptc-Id` = p.`ptc-Id`
+		 WHERE p.`pti-Id` = ? LIMIT 1'
+	);
+	$productLookup->bind_param('i', $productFilterId);
+	$productLookup->execute();
+	$productFilter = $productLookup->get_result()->fetch_assoc() ?: null;
+	$productLookup->close();
+	if ($productFilter === null) {
+		$productFilterId = 0;
+	}
+}
+// The query string every link and form on this page keeps.
+$keepParams = ($embedded ? 'embedded=1&amp;' : '') . ($productFilterId > 0 ? 'pti-Id=' . $productFilterId . '&amp;' : '');
 $today = new DateTimeImmutable('today');
 
 try {
@@ -31,8 +53,10 @@ try {
 	$error = 'Expired stock could not be processed. Please try again.';
 }
 
-$rangeInput = $_GET['range'] ?? 'today';
-$range = is_string($rangeInput) ? $rangeInput : 'today';
+// One product's page opens on this month, so recent expiries show without a click.
+$defaultRange = $productFilterId > 0 ? 'month' : 'today';
+$rangeInput = $_GET['range'] ?? $defaultRange;
+$range = is_string($rangeInput) ? $rangeInput : $defaultRange;
 $dateInput = $_GET['date'] ?? '';
 $selectedDate = is_string($dateInput) ? $dateInput : '';
 $dateError = '';
@@ -87,9 +111,10 @@ if ($error === '') {
 			 JOIN `m10.2-product_stock` s ON s.`pts-Id` = w.`pts-Id`
 			 JOIN `m10.1-product_information` p ON p.`pti-Id` = s.`pti-Id`
 			 WHERE w.`ptw-Timestamp` >= ? AND w.`ptw-Timestamp` < ?
+			   AND (? = 0 OR s.`pti-Id` = ?)
 			 ORDER BY w.`ptw-Timestamp` DESC, w.`ptw-Id` DESC'
 		);
-		$wasteQuery->bind_param('ss', $startDateTime, $endDateTime);
+		$wasteQuery->bind_param('ssii', $startDateTime, $endDateTime, $productFilterId, $productFilterId);
 		$wasteQuery->execute();
 		$wasteResult = $wasteQuery->get_result();
 		while ($waste = $wasteResult->fetch_assoc()) {
@@ -98,11 +123,13 @@ if ($error === '') {
 		$wasteQuery->close();
 
 		$totalQuery = $conn->prepare(
-			'SELECT COALESCE(SUM(`ptw-TotalCost`), 0) AS `totalWasteCost`
-			 FROM `m10.3-product_waste`
-			 WHERE `ptw-Timestamp` >= ? AND `ptw-Timestamp` < ?'
+			'SELECT COALESCE(SUM(w.`ptw-TotalCost`), 0) AS `totalWasteCost`
+			 FROM `m10.3-product_waste` w
+			 JOIN `m10.2-product_stock` s ON s.`pts-Id` = w.`pts-Id`
+			 WHERE w.`ptw-Timestamp` >= ? AND w.`ptw-Timestamp` < ?
+			   AND (? = 0 OR s.`pti-Id` = ?)'
 		);
-		$totalQuery->bind_param('ss', $startDateTime, $endDateTime);
+		$totalQuery->bind_param('ssii', $startDateTime, $endDateTime, $productFilterId, $productFilterId);
 		$totalQuery->execute();
 		$totalResult = $totalQuery->get_result()->fetch_assoc();
 		$totalQuery->close();
@@ -139,19 +166,42 @@ if ($error === '') {
 	<main class="cl-main">
 		<header class="cl-page-header">
 			<div>
-				<p class="cl-eyebrow">Records</p>
-				<h1 class="cl-title">Product Waste</h1>
-				<p class="cl-subtitle">Products written off as waste, with their cost and reason.</p>
+				<?php if ($productFilter !== null): ?>
+					<?php
+					$productUrl = 'pinfo.php?pti-Id=' . (int)$productFilter['pti-Id'] . ($embedded ? '&embedded=1' : '');
+					$categoryUrl = $productFilter['ptc-Id'] !== null
+						? 'pmaster.php?ptc-Id=' . rawurlencode((string)$productFilter['ptc-Id']) . '&view=inventory' . ($embedded ? '&embedded=1' : '')
+						: 'inventory.php' . ($embedded ? '?embedded=1' : '');
+					?>
+					<?= clCrumbs([
+						['Product categories', 'pcat.php?view=inventory' . ($embedded ? '&embedded=1' : '')],
+						[$productFilter['ptc-Category'] ?? 'Uncategorized', $categoryUrl],
+						[$productFilter['pti-Name'], $productUrl],
+						['Expired stock'],
+					]) ?>
+					<h1 class="cl-title">Expired stock</h1>
+					<p class="cl-subtitle"><?= e($productFilter['pti-Name']) ?><?= ($productFilter['pti-Variant'] ?? '') !== '' ? ' · ' . e($productFilter['pti-Variant']) : '' ?>: stock written off as waste, with its cost and reason.</p>
+				<?php else: ?>
+					<p class="cl-eyebrow">Records</p>
+					<h1 class="cl-title">Product Waste</h1>
+					<p class="cl-subtitle">Products written off as waste, with their cost and reason.</p>
+				<?php endif; ?>
 			</div>
+			<?php if ($productFilter !== null): ?>
+				<div class="cl-page-actions">
+					<a class="cl-btn cl-btn-secondary" href="<?= e($productUrl) ?>">Back to product</a>
+				</div>
+			<?php endif; ?>
 		</header>
 		<div class="cl-toolbar">
 			<nav class="cl-tabs" aria-label="Filter product waste">
-				<a href="pos_waste.php?<?= $embedded ? 'embedded=1&amp;' : '' ?>range=today" <?= $range === 'today' ? 'aria-current="page"' : '' ?>>Today</a>
-				<a href="pos_waste.php?<?= $embedded ? 'embedded=1&amp;' : '' ?>range=week" <?= $range === 'week' ? 'aria-current="page"' : '' ?>>This week</a>
-				<a href="pos_waste.php?<?= $embedded ? 'embedded=1&amp;' : '' ?>range=month" <?= $range === 'month' ? 'aria-current="page"' : '' ?>>This month</a>
+				<a href="pos_waste.php?<?= $keepParams ?>range=today" <?= $range === 'today' ? 'aria-current="page"' : '' ?>>Today</a>
+				<a href="pos_waste.php?<?= $keepParams ?>range=week" <?= $range === 'week' ? 'aria-current="page"' : '' ?>>This week</a>
+				<a href="pos_waste.php?<?= $keepParams ?>range=month" <?= $range === 'month' ? 'aria-current="page"' : '' ?>>This month</a>
 			</nav>
 			<form class="date-filter" method="get" action="pos_waste.php">
 				<?php if ($embedded): ?><input type="hidden" name="embedded" value="1"><?php endif; ?>
+				<?php if ($productFilterId > 0): ?><input type="hidden" name="pti-Id" value="<?= (int)$productFilterId ?>"><?php endif; ?>
 				<input type="hidden" name="range" value="day">
 				<div class="cl-field">
 					<label for="waste-date">Specific date</label>
@@ -179,7 +229,7 @@ if ($error === '') {
 					<?php if ($error !== ''): ?>
 						<tr><td colspan="6" class="cl-empty"><strong>Product waste is unavailable</strong>Please try again.</td></tr>
 					<?php elseif (!$wasteRows): ?>
-						<tr><td colspan="6" class="cl-empty"><strong>No product waste</strong>There are no product waste records for this period.</td></tr>
+						<tr><td colspan="6" class="cl-empty"><strong>No product waste</strong>There are no product waste records<?= $productFilter !== null ? ' for this product' : '' ?> in this period.</td></tr>
 					<?php else: ?>
 						<?php foreach ($wasteRows as $waste): ?>
 							<tr>

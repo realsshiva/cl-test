@@ -109,7 +109,7 @@ if ($error === '') {
 			<div>
 				<p class="cl-eyebrow">Records</p>
 				<h1 class="cl-title">Z-Report</h1>
-				<p class="cl-subtitle">Daily report combines the two cashier shifts and keeps the generated grand total for reprints.</p>
+				<p class="cl-subtitle">Daily report combines the day's cashier shifts (<?= POS_MIN_SHIFTS_FOR_Z ?> to <?= POS_MAX_SHIFTS ?>) and keeps the generated grand total for reprints.</p>
 			</div>
 		</header>
 		<div class="cl-toolbar">
@@ -127,16 +127,16 @@ if ($error === '') {
 			<p class="cl-alert cl-alert-danger" role="alert"><?= e($error) ?></p>
 		<?php elseif ($state !== null): ?>
 			<?php if ($state['ready']): ?>
-				<p class="cl-alert cl-alert-success" role="status">Both shifts are closed. The Z-report is ready<?= $state['zReport'] ? ' for reprinting' : ' to generate' ?>.</p>
+				<p class="cl-alert cl-alert-success" role="status">All <?= count($state['shifts']) ?> shifts are closed. The Z-report is ready<?= $state['zReport'] ? ' for reprinting' : ' to generate' ?>.</p>
 			<?php else: ?>
-				<p class="cl-alert cl-alert-warning" role="status">The Z-report becomes available when exactly two cashier shifts are closed.</p>
+				<p class="cl-alert cl-alert-warning" role="status"><?= (int)$state['closedCount'] ?> of <?= count($state['shifts']) ?> cashier shifts closed. The Z-report becomes available once at least <?= POS_MIN_SHIFTS_FOR_Z ?> shifts are closed and no shift is still open (up to <?= POS_MAX_SHIFTS ?> shifts a day).</p>
 			<?php endif; ?>
 
 			<div class="report-sections">
 				<section class="cl-card">
-					<div class="cl-card-header"><h2 class="cl-card-title">Shift breakdown (2 shifts)</h2></div>
+					<div class="cl-card-header"><h2 class="cl-card-title">Shift breakdown (<?= count($state['shifts']) ?> <?= count($state['shifts']) === 1 ? 'shift' : 'shifts' ?>)</h2></div>
 					<div class="shift-grid">
-						<?php for ($index = 0; $index < 2; $index++): ?>
+						<?php for ($index = 0, $slots = max(POS_MIN_SHIFTS_FOR_Z, count($state['shifts'])); $index < $slots; $index++): ?>
 							<div class="shift">
 								<h3>Shift #<?= $index + 1 ?><?= isset($state['shifts'][$index]) ? ' - ' . e($state['shifts'][$index]['shift']['ua-fullName']) : '' ?></h3>
 								<?php if (!isset($state['shifts'][$index])): ?>

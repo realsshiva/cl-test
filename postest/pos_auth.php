@@ -4,6 +4,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 }
 
 require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/../assets/photo.php';   // clPhotoUrl(): product photos
 
 function posIsOwner(): bool
 {

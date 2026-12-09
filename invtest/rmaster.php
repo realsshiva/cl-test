@@ -157,6 +157,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     invtestRequireStaff();
     $action = $_POST['action'] ?? '';
 
+    // A new photo for the recipe (owners and admins). Saved in assets/img/recipes/ as
+    // "<rec-Id>-<time>.<ext>"; the recipe's previous uploaded photo is removed.
+    if ($action === 'upload_photo' && $recipeId !== '') {
+        $token = $_POST['csrf_token'] ?? '';
+        $upload = $_FILES['photo'] ?? null;
+        $types = ['image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp'];
+        if (!$canManageInventory) {
+            $error = 'Only owners and admins can change recipe photos.';
+        } elseif (!is_string($token) || !hash_equals(invtestCsrfToken(), $token)) {
+            $error = 'This form expired. Reload the page and try again.';
+        } elseif (!is_array($upload) || ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string)$upload['tmp_name'])) {
+            $error = 'Choose a photo to upload (JPG, PNG or WebP, up to 3 MB).';
+        } elseif ((int)$upload['size'] > 3 * 1024 * 1024) {
+            $error = 'The photo is larger than 3 MB.';
+        } else {
+            $mime = (string)(new finfo(FILEINFO_MIME_TYPE))->file((string)$upload['tmp_name']);
+            $size = @getimagesize((string)$upload['tmp_name']);
+            if (!isset($types[$mime]) || $size === false || ($size['mime'] ?? '') !== $mime || $size[0] < 1 || $size[1] < 1 || $size[0] > 8000 || $size[1] > 8000) {
+                $error = 'The photo must be a JPG, PNG or WebP picture.';
+            } else {
+                $query = $conn->prepare('SELECT `rec-PhotoPath` FROM `m22-recipe_master` WHERE `rec-Id` = ? LIMIT 1');
+                $query->bind_param('s', $recipeId);
+                $query->execute();
+                $found = $query->get_result()->fetch_row();
+                $query->close();
+                if ($found === null) {
+                    $error = 'Invalid recipe selected.';
+                } else {
+                    $safeId = preg_replace('/[^A-Za-z0-9_-]/', '', $recipeId);
+                    $relative = 'assets/img/recipes/' . $safeId . '-' . time() . '.' . $types[$mime];
+                    $folder = dirname(__DIR__) . '/assets/img/recipes';
+                    if (!is_dir($folder)) {
+                        mkdir($folder, 0775, true);
+                    }
+                    if (!move_uploaded_file((string)$upload['tmp_name'], dirname(__DIR__) . '/' . $relative)) {
+                        $error = 'The photo could not be saved.';
+                    } else {
+                        $update = $conn->prepare('UPDATE `m22-recipe_master` SET `rec-PhotoPath` = ? WHERE `rec-Id` = ?');
+                        $update->bind_param('ss', $relative, $recipeId);
+                        $update->execute();
+                        $update->close();
+                        // Remove the photo it replaces when that was an earlier upload of this recipe.
+                        $old = (string)($found[0] ?? '');
+                        if (preg_match('#^assets/img/recipes/' . preg_quote($safeId, '#') . '-\d+\.(jpg|png|webp)$#', $old) && is_file(dirname(__DIR__) . '/' . $old)) {
+                            unlink(dirname(__DIR__) . '/' . $old);
+                        }
+                        redirectToRecipe($recipeId, $selectedVariantId);
+                    }
+                }
+            }
+        }
+    }
+
     if ($action === 'add_variant' && $recipeId !== '') {
         $variantId = trim($_POST['recvar-Id'] ?? '');
         $servings = (int)($_POST['recvar-SvgPerBatch'] ?? 0);
@@ -357,6 +410,12 @@ if ($result) {
     <?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
     <style>
         .cl-table .cl-num { text-align: right; }
+        .recipe-head { display: flex; align-items: center; gap: 18px; min-width: 0; }
+        .recipe-photo { display: grid; flex: 0 0 128px; place-items: center; width: 128px; height: 96px; overflow: hidden; border-radius: var(--cl-radius); background: var(--cl-accent-soft); color: var(--cl-accent); }
+        .recipe-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+        .recipe-photo .cl-icon { width: 30px; height: 30px; opacity: .6; }
+        .photo-hint { margin: 0 0 4px; color: var(--cl-muted); font-size: .88rem; }
+        @media (max-width: 640px) { .recipe-photo { flex-basis: 88px; width: 88px; height: 66px; } }
         .recipe-figures { margin-bottom: 16px; }
         .recipe-figures .cl-kpi-value { font-size: 1.5rem; }
         .recipe-figures .cl-kpi-value .cl-tag { font-size: .9rem; padding: 5px 12px; letter-spacing: 0; }
@@ -382,8 +441,13 @@ if ($result) {
 <body>
 <?php include 'nav.php'; ?>
 <main class="cl-main">
+    <?php $photoUrl = $recipe ? invtestRecipePhotoUrl($recipe['rec-PhotoPath'] ?? null) : ''; ?>
     <header class="cl-page-header">
-        <div>
+        <div class="recipe-head">
+            <?php if ($recipe): ?>
+                <span class="recipe-photo"><?php if ($photoUrl !== ''): ?><img src="<?php echo e($photoUrl); ?>" alt="<?php echo e($recipe['rec-Name']); ?>"><?php else: ?><?= clIcon('whisk') ?><?php endif; ?></span>
+            <?php endif; ?>
+            <div>
             <?= clCrumbs(array_values(array_filter([
                 ['Recipes', '/cl-test/invtest/rcategory.php'],
                 $recipe ? [$recipeCategoryName ?: (string) $recipe['reccat-Id'], '/cl-test/invtest/ritem.php?reccat-Id=' . rawurlencode((string) $recipe['reccat-Id'])] : null,
@@ -391,7 +455,13 @@ if ($result) {
             ]))) ?>
             <h1 class="cl-title"><?php echo e($recipe['rec-Name'] ?? 'Recipe not found'); ?></h1>
             <p class="cl-subtitle">Variants, ingredients and the FIFO cost of one batch.</p>
+            </div>
         </div>
+        <?php if ($recipe): ?>
+            <div class="cl-page-actions">
+                <button class="cl-btn cl-btn-secondary" id="openPhotoModal" type="button" <?php echo $canManageInventory ? '' : 'disabled title="Only owners and admins can manage recipes."'; ?>><?php echo $photoUrl !== '' ? 'Change photo' : 'Add photo'; ?></button>
+            </div>
+        <?php endif; ?>
     </header>
 
     <?php if ($error !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
@@ -525,11 +595,26 @@ if ($result) {
         <div class="cl-dialog-actions"><button class="cl-btn cl-btn-secondary cancel-modal" type="button">Cancel</button><button class="cl-btn cl-btn-primary" type="submit" <?php echo $canManageInventory ? '' : 'disabled'; ?>>Save</button></div>
     </form>
 </dialog>
+<?php if ($recipe): ?>
+<dialog class="cl-dialog modal" id="photoModal" aria-labelledby="photoModalTitle">
+    <h2 id="photoModalTitle" class="dialog-title"><?php echo $photoUrl !== '' ? 'Change photo' : 'Add photo'; ?></h2>
+    <form method="post" enctype="multipart/form-data">
+        <input type="hidden" name="action" value="upload_photo">
+        <input type="hidden" name="csrf_token" value="<?php echo e(invtestCsrfToken()); ?>">
+        <input type="hidden" name="rec-Id" value="<?php echo e($recipeId); ?>">
+        <input type="hidden" name="recvar-Id" value="<?php echo e($selectedVariantId); ?>">
+        <div class="cl-field"><label for="recipePhoto">Photo</label><input id="recipePhoto" name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></div>
+        <p class="photo-hint">JPG, PNG or WebP, up to 3 MB. It is shown on the recipe cards and in Production.</p>
+        <div class="cl-dialog-actions"><button class="cl-btn cl-btn-secondary cancel-modal" type="button">Cancel</button><button class="cl-btn cl-btn-primary" type="submit" <?php echo $canManageInventory ? '' : 'disabled'; ?>>Upload</button></div>
+    </form>
+</dialog>
+<?php endif; ?>
 <datalist id="ingredientOptions"><?php foreach ($options as $option): ?><option value="<?php echo e($option); ?>"></option><?php endforeach; ?></datalist>
 <script>
     const variantModal = document.getElementById('variantModal');
     const ingredientModal = document.getElementById('ingredientModal');
     document.getElementById('openVariantModal')?.addEventListener('click', () => variantModal.showModal());
+    document.getElementById('openPhotoModal')?.addEventListener('click', () => document.getElementById('photoModal').showModal());
     document.getElementById('openIngredientModal')?.addEventListener('click', () => { document.getElementById('recingId').value = '0'; document.getElementById('ingredientModalTitle').textContent = 'Add ingredient'; ingredientModal.showModal(); });
     document.querySelectorAll('.edit-ingredient').forEach(button => button.addEventListener('click', () => { document.getElementById('recingId').value = button.dataset.id; document.getElementById('ingredientName').value = button.dataset.name; document.getElementById('ingredientQuantity').value = button.dataset.quantity; document.getElementById('ingredientUnit').value = button.dataset.unit; document.getElementById('ingredientModalTitle').textContent = 'Edit ingredient'; ingredientModal.showModal(); }));
     document.querySelectorAll('.cancel-modal').forEach(button => button.addEventListener('click', () => button.closest('.modal').close()));

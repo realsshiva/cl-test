@@ -77,3 +77,7 @@
 @media (max-width: 900px) {
     .ks-split { grid-template-columns: 1fr; }
 }
+
+/* Counter: the "paid" message with its Reprint button (receipt printed from a hidden frame). */
+.ks-flash { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.ks-flash .cl-btn { flex: 0 0 auto; }

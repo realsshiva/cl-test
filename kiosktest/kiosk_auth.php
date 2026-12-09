@@ -18,7 +18,8 @@ const KIOSK_ROLE_OWNER = 'owner';
 const KIOSK_ROLE_CASHIER = 'Bakeshop Cashier';
 const KIOSK_CHANNEL = 'POS-Kiosk';      // m8-dispatch_log.dl-Channel of kiosk dispatches
 const KIOSK_SYSTEM_ID = 5;              // m18.2-branch_system: PoS-Kiosk
-const KIOSK_MAX_SHIFTS = 2;             // cashier shifts per business date
+const KIOSK_MAX_SHIFTS = 4;             // cashier shifts per business date
+const KIOSK_MIN_SHIFTS_FOR_Z = 2;       // closed shifts needed before the day's Z-report can be printed
 const KIOSK_BASE = '/cl-test/kiosktest';
 
 function kioskEscape($value): string
@@ -426,8 +427,8 @@ function kioskCloseShift(int $shiftId, int $userId, int $countedCents): void
 	}
 }
 
-// The day's Z-report: its (up to two) shifts, their totals and the accumulated grand total.
-// 'ready' is true once both cashier shifts of the date are closed.
+// The day's Z-report: its shifts (up to KIOSK_MAX_SHIFTS), their totals and the accumulated grand total.
+// 'ready' is true once at least KIOSK_MIN_SHIFTS_FOR_Z shifts of the date are closed and none is still open.
 function kioskDailyZState(string $businessDate): array
 {
 	global $conn;
@@ -481,7 +482,7 @@ function kioskDailyZState(string $businessDate): array
 		'summary' => $summary,
 		'grandTotal' => $grandTotal,
 		'closedCount' => count($closedReports),
-		'ready' => count($reports) === KIOSK_MAX_SHIFTS && count($closedReports) === KIOSK_MAX_SHIFTS,
+		'ready' => count($reports) >= KIOSK_MIN_SHIFTS_FOR_Z && count($closedReports) === count($reports),
 	];
 }
 
@@ -808,6 +809,9 @@ function kioskStaffHead(): void
 	clStaffHead('kiosk');
 	$version = @filemtime(__DIR__ . '/assets/kstaff.css') ?: 1;
 	echo '<link rel="stylesheet" href="' . KIOSK_BASE . '/assets/kstaff.css?v=' . $version . '">' . "\n";
+	// Background receipt printing (checkout, Reprint copy) without leaving the page.
+	$printVersion = @filemtime(__DIR__ . '/assets/kprint.js') ?: 1;
+	echo '<script src="' . KIOSK_BASE . '/assets/kprint.js?v=' . $printVersion . '" defer></script>' . "\n";
 }
 
 // ---------------------------------------------------------------------------

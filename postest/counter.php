@@ -30,7 +30,7 @@ try {
 
 	$productResult = $conn->query(
 		'SELECT p.`pti-Id`, p.`pti-Photo`, p.`pti-Name`, p.`pti-Variant`,
-		        p.`pti-Price`, p.`ptc-Id`, c.`ptc-Category`,
+		        p.`pti-Price`, p.`ptc-Id`, c.`ptc-Category`, p.`pti-CutFrom`, p.`pti-CutYield`,
 		        COALESCE(SUM(s.`pts-Quantity`), 0) AS `stock-quantity`
 		 FROM `m10.1-product_information` p
 		 LEFT JOIN `m10-product_category` c ON c.`ptc-Id` = p.`ptc-Id`
@@ -39,12 +39,14 @@ try {
 		  AND (s.`pts-Expiry` IS NULL OR s.`pts-Expiry` > CURDATE())
 		  AND s.`pts-Quantity` > 0
 		 GROUP BY p.`pti-Id`, p.`pti-Photo`, p.`pti-Name`, p.`pti-Variant`,
-		          p.`pti-Price`, p.`ptc-Id`, c.`ptc-Category`
+		          p.`pti-Price`, p.`ptc-Id`, c.`ptc-Category`, p.`pti-CutFrom`, p.`pti-CutYield`
 		 ORDER BY p.`pti-Name`, p.`pti-Variant`'
 	);
 	while ($product = $productResult->fetch_assoc()) {
 		$products[] = $product;
 	}
+	// Slices can also be cut from the whole cakes in stock.
+	$slicesFromWhole = posSlicesFromWholeCakes($conn);
 
 	$invoiceDayResult = $conn->query("SELECT DATE_FORMAT(CURDATE(), '%Y%m%d') AS invoice_day");
 	$invoiceDay = (string)$invoiceDayResult->fetch_assoc()['invoice_day'];
@@ -476,10 +478,12 @@ try {
 				<div class="product-grid" id="product-grid">
 					<?php foreach ($products as $product):
 						$stockQuantity = (int)$product['stock-quantity'];
+						$isSlice = $product['pti-CutFrom'] !== null && (int)$product['pti-CutYield'] > 0;
+						$availableQuantity = $stockQuantity + ($isSlice ? ($slicesFromWhole[(int)$product['pti-Id']] ?? 0) : 0);
 						$productName = (string)$product['pti-Name'];
 						$productVariant = (string)($product['pti-Variant'] ?? '');
 						$productLabel = $productVariant !== '' ? $productName . ' - ' . $productVariant : $productName;
-						$photo = trim((string)($product['pti-Photo'] ?? ''));
+						$photo = clPhotoUrl($product['pti-Photo'] ?? null);
 					?>
 						<button class="product-card"
 							type="button"
@@ -487,11 +491,15 @@ try {
 							data-product-name="<?= e($productLabel) ?>"
 							data-product-price="<?= e($product['pti-Price']) ?>"
 							data-product-stock="<?= e($stockQuantity) ?>"
+							<?php if ($isSlice): ?>
+								data-cut-from="<?= e($product['pti-CutFrom']) ?>"
+								data-cut-yield="<?= e($product['pti-CutYield']) ?>"
+							<?php endif; ?>
 							data-category-id="<?= e($product['ptc-Id'] ?? '') ?>"
 							data-search-text="<?= e($productLabel . ' ' . ($product['ptc-Category'] ?? '')) ?>"
-							<?= $stockQuantity < 1 || !$canTransact ? 'disabled' : '' ?>>
+							<?= $availableQuantity < 1 || !$canTransact ? 'disabled' : '' ?>>
 							<?php if ($photo !== ''): ?>
-								<img class="product-photo" src="<?= e($photo) ?>" alt="">
+								<img class="product-photo" src="<?= e($photo) ?>" alt="" loading="lazy">
 							<?php else: ?>
 								<span class="product-photo-empty" aria-hidden="true"><?= e(strtoupper(mb_substr($productName, 0, 1, 'UTF-8'))) ?></span>
 							<?php endif; ?>
@@ -501,7 +509,7 @@ try {
 									<span class="product-variant"><?= e($productVariant) ?></span>
 								<?php endif; ?>
 								<span class="product-price">₱<?= e(number_format((float)$product['pti-Price'], 2)) ?></span>
-								<span class="product-stock"><?= $stockQuantity > 0 ? e($stockQuantity) . ' Stock Left' : 'No Stock' ?></span>
+								<span class="product-stock"><?= $availableQuantity > 0 ? e($availableQuantity) . ' Stock Left' : 'No Stock' ?></span>
 							</span>
 						</button>
 					<?php endforeach; ?>
@@ -828,6 +836,32 @@ try {
 				return quantity;
 			}
 
+			function productStock(productId) {
+				const card = productGrid.querySelector('.product-card[data-product-id="' + productId + '"]');
+				return card ? Number.parseInt(card.dataset.productStock, 10) || 0 : 0;
+			}
+
+			// How many more of a product can go in the cart. Slices and their whole cake share stock:
+			// a slice can come from cut slices or from cutting a whole cake, and a whole cake counts
+			// as taken once the slices in the cart need it cut.
+			function availableFor(productId, excludedLineId) {
+				const card = productGrid.querySelector('.product-card[data-product-id="' + productId + '"]');
+				if (!card) return 0;
+				const own = productStock(productId) - getProductQuantity(productId, excludedLineId);
+				if (card.dataset.cutFrom) {
+					const cutYield = Number.parseInt(card.dataset.cutYield, 10);
+					const wholeLeft = productStock(card.dataset.cutFrom) - getProductQuantity(card.dataset.cutFrom);
+					return Math.max(0, own + Math.max(0, wholeLeft) * cutYield);
+				}
+				const sliceCard = productGrid.querySelector('.product-card[data-cut-from="' + productId + '"]');
+				if (sliceCard) {
+					const cutYield = Number.parseInt(sliceCard.dataset.cutYield, 10);
+					const slicesShort = getProductQuantity(sliceCard.dataset.productId) - productStock(sliceCard.dataset.productId);
+					return Math.max(0, own - Math.max(0, Math.ceil(slicesShort / cutYield)));
+				}
+				return Math.max(0, own);
+			}
+
 			function createCartLineId() {
 				const lineId = String(nextCartLineId);
 				nextCartLineId += 1;
@@ -939,7 +973,7 @@ try {
 				quantity.className = 'quantity-input';
 				quantity.type = 'number';
 				quantity.min = String(minimumQuantity);
-				quantity.max = String(Math.max(item.quantity, item.stock - getProductQuantity(item.productId, lineId)));
+				quantity.max = String(Math.max(item.quantity, availableFor(item.productId, lineId)));
 				quantity.step = '1';
 				quantity.inputMode = 'numeric';
 				quantity.value = String(item.quantity);
@@ -952,7 +986,7 @@ try {
 				increase.type = 'button';
 				increase.setAttribute('aria-label', 'Increase quantity');
 				increase.textContent = '+';
-				increase.disabled = item.quantity + getProductQuantity(item.productId, lineId) >= item.stock;
+				increase.disabled = item.quantity >= availableFor(item.productId, lineId);
 				increase.addEventListener('click', function () {
 					setQuantity(lineId, item.quantity + 1);
 				});
@@ -998,8 +1032,7 @@ try {
 					? 'Edit Shared Bill Discount'
 					: 'Apply Shared Bill Discount';
 				productGrid.querySelectorAll('.product-card').forEach(function (card) {
-					const stock = Number.parseInt(card.dataset.productStock, 10);
-					const remaining = Math.max(0, stock - getProductQuantity(card.dataset.productId));
+					const remaining = availableFor(card.dataset.productId);
 					card.disabled = !posCanTransact || remaining === 0 || voidActionInProgress || transactionInProgress;
 					card.querySelector('.product-stock').textContent = remaining > 0
 						? remaining + ' Stock Left'
@@ -1011,7 +1044,7 @@ try {
 				const item = cart.get(lineId);
 				if (!item) return;
 				const minimum = item.discountedQuantity > 0 ? item.assignedDiscounts.length : 1;
-				const maximum = Math.max(item.quantity, item.stock - getProductQuantity(item.productId, lineId));
+				const maximum = Math.max(item.quantity, availableFor(item.productId, lineId));
 				item.quantity = Math.max(minimum, Math.min(maximum, quantity));
 				if (item.discountedQuantity > 0) item.discountedQuantity = item.quantity;
 				renderCart();
@@ -1160,7 +1193,6 @@ try {
 							name: item.name,
 							productId: item.productId,
 							priceCents: item.priceCents,
-							stock: item.stock,
 							quantity: untaggedQuantity,
 							discountedQuantity: 0,
 							assignedDiscounts: []
@@ -1225,7 +1257,7 @@ try {
 				if (!card || card.disabled) return;
 
 				const productId = card.dataset.productId;
-				if (getProductQuantity(productId) >= Number.parseInt(card.dataset.productStock, 10)) return;
+				if (availableFor(productId) < 1) return;
 				let existing = null;
 				cart.forEach(function (item) {
 					if (item.productId === productId && item.discountedQuantity === 0 && !existing) {
@@ -1236,13 +1268,11 @@ try {
 					existing.quantity += 1;
 				} else {
 					const priceCents = Math.round(Number(card.dataset.productPrice) * 100);
-					const stock = Number.parseInt(card.dataset.productStock, 10);
-					if (!Number.isFinite(priceCents) || stock < 1) return;
+					if (!Number.isFinite(priceCents)) return;
 					cart.set(createCartLineId(), {
 						name: card.dataset.productName,
 						productId: productId,
 						priceCents: priceCents,
-						stock: stock,
 						quantity: 1,
 						discountedQuantity: 0,
 						assignedDiscounts: []

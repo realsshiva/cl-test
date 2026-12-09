@@ -63,7 +63,7 @@ if ($result) {
 }
 
 $recipes = [];
-$result = $conn->query('SELECT `rec-Id`, `rec-Name`, `reccat-Id` FROM `m22-recipe_master` ORDER BY `rec-Name`');
+$result = $conn->query('SELECT `rec-Id`, `rec-Name`, `reccat-Id`, `rec-PhotoPath` FROM `m22-recipe_master` ORDER BY `rec-Name`');
 if ($result) {
     while ($row = $result->fetch_assoc()) {
         $recipes[] = $row;
@@ -158,7 +158,9 @@ if ($isLoaded) {
         .cl-table .cl-num { text-align: right; }
         .selection-section { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; }
         .selection-image { display: grid; place-items: center; min-height: 260px; border-radius: var(--cl-radius); background: linear-gradient(135deg, var(--cl-accent-soft), var(--cl-surface-2)); color: var(--cl-accent); }
+        .selection-image { overflow: hidden; }
         .selection-image .cl-icon { width: 40px; height: 40px; opacity: .5; }
+        .selection-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
         .selection-content { min-width: 0; }
         .selection-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
         .selection-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
@@ -192,7 +194,16 @@ if ($isLoaded) {
         <div id="production-notice" aria-live="polite"><?php if ($error !== ''): ?><div class="cl-alert cl-alert-warning"><?php echo e($error); ?></div><?php endif; ?></div>
 
         <section class="cl-card selection-section" aria-label="Production selection">
-            <div class="selection-image" aria-hidden="true"><?= clIcon('whisk') ?></div>
+            <?php
+            // The chosen product's photo (the recipe's photo), changed by the script below.
+            $selectedPhoto = '';
+            foreach ($recipes as $recipe) {
+                if ($recipe['rec-Id'] === $recipeId) {
+                    $selectedPhoto = invtestRecipePhotoUrl($recipe['rec-PhotoPath'] ?? null);
+                }
+            }
+            ?>
+            <div class="selection-image" id="selection-image" aria-hidden="true"><img src="<?php echo e($selectedPhoto); ?>" alt=""<?php echo $selectedPhoto === '' ? ' hidden' : ''; ?>><span<?php echo $selectedPhoto !== '' ? ' hidden' : ''; ?>><?= clIcon('whisk') ?></span></div>
             <div class="selection-content">
                 <form id="selection-form" method="get" action="prodform.php">
                     <input type="hidden" name="action" value="load">
@@ -211,7 +222,7 @@ if ($isLoaded) {
                             <select id="recipe" name="rec-Id" required>
                                 <option value="">Select product</option>
                                 <?php foreach ($recipes as $recipe): ?>
-                                    <option value="<?php echo e($recipe['rec-Id']); ?>" data-category="<?php echo e($recipe['reccat-Id']); ?>" <?php echo $recipeId === $recipe['rec-Id'] ? 'selected' : ''; ?>><?php echo e($recipe['rec-Name']); ?></option>
+                                    <option value="<?php echo e($recipe['rec-Id']); ?>" data-category="<?php echo e($recipe['reccat-Id']); ?>" data-photo="<?php echo e(invtestRecipePhotoUrl($recipe['rec-PhotoPath'] ?? null)); ?>" <?php echo $recipeId === $recipe['rec-Id'] ? 'selected' : ''; ?>><?php echo e($recipe['rec-Name']); ?></option>
                                 <?php endforeach; ?>
                             </select>
                         </div>
@@ -340,7 +351,18 @@ if ($isLoaded) {
             selectOnlyVariant();
             reloadWhenComplete();
         });
+        // The picture beside the form follows the chosen product.
+        const selectionImage = document.getElementById('selection-image');
+        function showRecipePhoto() {
+            const photo = recipe.selectedOptions[0]?.dataset.photo || '';
+            const img = selectionImage.querySelector('img');
+            if (photo) img.src = photo;
+            img.hidden = !photo;
+            selectionImage.querySelector('span').hidden = !!photo;
+        }
+        category.addEventListener('change', showRecipePhoto);
         recipe.addEventListener('change', () => {
+            showRecipePhoto();
             filterOptions(variant, 'recipe', recipe.value);
             selectOnlyVariant();
             reloadWhenComplete();

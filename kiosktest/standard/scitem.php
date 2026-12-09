@@ -3,6 +3,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
 }
 require_once __DIR__ . '/../../invtest/db.php';
+require_once __DIR__ . '/../../assets/photo.php';
 
 function esc(string $value): string
 {
@@ -104,7 +105,7 @@ function moneyRange(array $item): string
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CakeLab | <?= esc($categoryName) ?></title>
-    <link rel="stylesheet" href="../assets/kiosk.css?v=8">
+    <link rel="stylesheet" href="../assets/kiosk.css?v=9">
     <?php require_once __DIR__ . '/../../assets/brand_head.php'; clBrandHead('kiosk'); ?>
 </head>
 <body>
@@ -148,7 +149,12 @@ function moneyRange(array $item): string
                         href="scinfo.php?cfi-Id=<?= rawurlencode((string) $itemId) ?>&rec-Id=<?= rawurlencode($recipeId) ?>&cfc-Id=<?= rawurlencode($categoryId) ?>"
                     >
                         <div class="cake-item-card__photo" aria-hidden="true">
-                            <span></span>
+                            <?php $itemPhoto = clPhotoUrl($item['cfi-Photopath'] ?? null); ?>
+                            <?php if ($itemPhoto !== ''): ?>
+                                <img src="<?= esc($itemPhoto) ?>" alt="" loading="lazy">
+                            <?php else: ?>
+                                <span></span>
+                            <?php endif; ?>
                         </div>
                         <div class="cake-item-card__copy">
                             <h2><?= esc($itemName) ?></h2>

@@ -214,9 +214,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $activeBatches = [];
 $result = $conn->query(
-	'SELECT `prodbatch-Id`, `prodbatch-Name`, `recvar-Id`, `prodbatch-Qty`, `prodbatch-Status`
-	 FROM `m3-production_batch` WHERE `prodbatch-Status` = \'Pending\'
-	 ORDER BY `prodbatch-Id` DESC'
+	'SELECT b.`prodbatch-Id`, b.`prodbatch-Name`, b.`recvar-Id`, b.`prodbatch-Qty`, b.`prodbatch-Status`, r.`rec-PhotoPath`
+	 FROM `m3-production_batch` b
+	 LEFT JOIN `m222-recipe_variant3` v ON v.`recvar-Id` = b.`recvar-Id`
+	 LEFT JOIN `m22-recipe_master` r ON r.`rec-Id` = v.`rec-Id`
+	 WHERE b.`prodbatch-Status` = \'Pending\'
+	 ORDER BY b.`prodbatch-Id` DESC'
 );
 while ($row = $result->fetch_assoc()) {
 	$row['ingredients'] = ingredientRows($conn, (string)$row['recvar-Id'], (int)$row['prodbatch-Qty']);
@@ -310,7 +313,7 @@ $messages = [
 							<?php $batchUrl = 'prodqueue.php?selected=' . rawurlencode((string)$batch['prodbatch-Id']); ?>
 							<tr class="batch-row <?php echo (string)$batch['prodbatch-Id'] === $selectedId ? 'selected' : ''; ?>"
 								data-url="<?php echo e($batchUrl); ?>" tabindex="0" aria-label="View ingredients for <?php echo e($batch['prodbatch-Name']); ?>">
-								<td><a class="item-link" href="<?php echo e($batchUrl); ?>"><?php echo e($batch['prodbatch-Name']); ?></a></td>
+								<td><a class="item-link" href="<?php echo e($batchUrl); ?>"><?php echo invtestRecipeThumbName($batch['rec-PhotoPath'] ?? null, (string)$batch['prodbatch-Name']); ?></a></td>
 								<td class="cl-num"><?php echo e($batch['prodbatch-Qty']); ?></td>
 								<td><span class="cl-tag <?php echo $batch['sufficient'] ? 'cl-tag-success' : 'cl-tag-danger'; ?>"><?php echo $batch['sufficient'] ? 'Sufficient' : 'Insufficient'; ?></span></td>
 								<td>

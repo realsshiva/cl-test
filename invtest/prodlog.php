@@ -228,9 +228,11 @@ if ($batchId === false || $batchId < 1) {
 $batch = null;
 if ($batchId !== false && $batchId > 0) {
 	$lookup = $conn->prepare(
-		'SELECT `prodbatch-Id`, `prodbatch-Name`, `prodbatch-Qty`
-		 FROM `m3-production_batch`
-		 WHERE `prodbatch-Id` = ? AND `prodbatch-Status` = \'Pending\' LIMIT 1'
+		'SELECT b.`prodbatch-Id`, b.`prodbatch-Name`, b.`prodbatch-Qty`, r.`rec-PhotoPath`
+		 FROM `m3-production_batch` b
+		 LEFT JOIN `m222-recipe_variant3` v ON v.`recvar-Id` = b.`recvar-Id`
+		 LEFT JOIN `m22-recipe_master` r ON r.`rec-Id` = v.`rec-Id`
+		 WHERE b.`prodbatch-Id` = ? AND b.`prodbatch-Status` = \'Pending\' LIMIT 1'
 	);
 	$lookup->bind_param('i', $batchId);
 	$lookup->execute();
@@ -291,7 +293,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' && $batch) {
 		<h2 id="production-log-title">Production log</h2>
 		<?php if ($error !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
 		<div class="batch-details">
-			<span class="batch-name"><?php echo e($batch['prodbatch-Name']); ?></span>
+			<span class="batch-name"><?php echo invtestRecipeThumbName($batch['rec-PhotoPath'] ?? null, (string)$batch['prodbatch-Name']); ?></span>
 			<span class="batch-quantity">Batch qty: <?php echo e($batch['prodbatch-Qty']); ?></span>
 		</div>
 		<form method="post" action="prodlog.php">

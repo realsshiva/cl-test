@@ -1276,3 +1276,8 @@ html:has(> body.cl-embedded), body.cl-embedded { background: transparent; }
     .cl-main { max-width: none; padding: 0; }
     .cl-card, .cl-kpi, .cl-table-wrap { box-shadow: none; }
 }
+
+/* ---------- Small product photo beside a name (Inventory production tables) ---------- */
+.cl-with-thumb { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.cl-thumb { display: inline-grid; flex: 0 0 auto; place-items: center; width: 48px; height: 36px; overflow: hidden; border-radius: 8px; background: var(--cl-accent-soft); color: var(--cl-accent); object-fit: cover; }
+.cl-thumb .cl-icon { width: 18px; height: 18px; opacity: .6; }

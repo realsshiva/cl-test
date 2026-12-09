@@ -1,6 +1,6 @@
 <?php
 // Opening Cash: a Bakeshop Cashier opens a shift (m17.2-shift_zmaster) right after signing in.
-// Two cashier shifts are allowed per business date; the owner never opens one.
+// Up to KIOSK_MAX_SHIFTS cashier shifts are allowed per business date; the owner never opens one.
 require_once __DIR__ . '/../kiosk_auth.php';
 kioskRequireLogin();
 
@@ -59,7 +59,7 @@ try {
 					exit;
 				}
 				if ($countShifts($conn, $businessDate) >= KIOSK_MAX_SHIFTS) {
-					$error = 'Both cashier shifts for today are already recorded.';
+					$error = 'All ' . KIOSK_MAX_SHIFTS . ' cashier shifts for today are already recorded.';
 				} else {
 					$openingCash = kioskCentsToDecimal($openingCashCents);
 					$insert = $conn->prepare(
@@ -116,7 +116,7 @@ $nextShiftNumber = min(KIOSK_MAX_SHIFTS, $shiftCount + 1);
 			<p class="cl-auth-subtitle">Welcome, <?= kioskEscape($_SESSION['kiosk_user_name'] ?? '') ?>. Enter the cash in the drawer to open today's shift.</p>
 			<p class="shift-facts">
 				<?php if ($shiftCount < KIOSK_MAX_SHIFTS): ?>
-					<span class="cl-tag cl-tag-accent">Shift #<?= (int)$nextShiftNumber ?> of <?= KIOSK_MAX_SHIFTS ?></span>
+					<span class="cl-tag cl-tag-accent">Shift #<?= (int)$nextShiftNumber ?> of up to <?= KIOSK_MAX_SHIFTS ?></span>
 				<?php endif; ?>
 				<span class="cl-tag cl-tag-neutral cl-tag-plain">Business date <?= kioskEscape($businessDate) ?></span>
 			</p>
@@ -131,7 +131,7 @@ $nextShiftNumber = min(KIOSK_MAX_SHIFTS, $shiftCount + 1);
 					<button class="cl-btn cl-btn-primary cl-btn-lg cl-btn-block" type="submit">Open Shift</button>
 				</form>
 			<?php else: ?>
-				<p class="cl-alert cl-alert-warning">Both cashier shifts for today are already recorded, so a new shift cannot be opened. Today's Z-report is available once both are closed.</p>
+				<p class="cl-alert cl-alert-warning">All <?= KIOSK_MAX_SHIFTS ?> cashier shifts for today are already recorded, so a new shift cannot be opened. Today's Z-report is available once they are all closed.</p>
 			<?php endif; ?>
 			<div class="shift-links">
 				<a class="cl-btn cl-btn-secondary cl-btn-block" href="zmaster.php"><?= clIcon('receipt') ?>View today's Z-report</a>

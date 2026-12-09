@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/pos_shift_helpers.php';
+require_once __DIR__ . '/product_stock_helpers.php';
 posRequireLogin(true);
 if (posIsOwner()) {
 	http_response_code(403);
@@ -286,6 +287,16 @@ try {
 		throw new CounterTransactionException('The invoice number is no longer current. Refresh the counter and try again.', 409);
 	}
 
+	// Slices are cut from whole cakes on demand: when the cut slices in stock are not enough, the
+	// oldest whole cakes are cut first, keeping any whole cakes this same cart is buying.
+	foreach ($requestedQuantityByProduct as $productId => $quantity) {
+		$source = posSliceSource($conn, (int)$productId);
+		if ($source !== null) {
+			posCutWholeCakesForSlices($conn, (int)$productId, $quantity,
+				$requestedQuantityByProduct[$source['wholeId']] ?? 0, $activeShiftId);
+		}
+	}
+
 	$subtotalCents = 0;
 	$itemizedDeductionCents = 0;
 	foreach ($items as &$item) {
@@ -513,6 +524,22 @@ try {
 	}
 	$orderInsert->close();
 	$stockUpdate->close();
+
+	// Cutting slices takes whole cakes, so send the whole cakes' new stock back as well.
+	$wholeStockQuery = $conn->prepare(
+		'SELECT COALESCE(SUM(`pts-Quantity`), 0) AS `stock`
+		 FROM `m10.2-product_stock`
+		 WHERE `pti-Id` = ? AND (`pts-Expiry` IS NULL OR `pts-Expiry` > CURDATE()) AND `pts-Quantity` > 0'
+	);
+	foreach (array_keys($requestedQuantityByProduct) as $productId) {
+		$source = posSliceSource($conn, (int)$productId);
+		if ($source !== null) {
+			$wholeStockQuery->bind_param('i', $source['wholeId']);
+			$wholeStockQuery->execute();
+			$updatedStocks[(string)$source['wholeId']] = (int)$wholeStockQuery->get_result()->fetch_assoc()['stock'];
+		}
+	}
+	$wholeStockQuery->close();
 
 	$conn->commit();
 	$transactionStarted = false;

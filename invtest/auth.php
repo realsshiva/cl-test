@@ -102,6 +102,25 @@ function invtestCsrfToken(): string
     return $_SESSION['invtest_csrf_token'];
 }
 
+// The web address of a recipe photo (m22-recipe_master.rec-PhotoPath, a path from the project
+// folder such as "assets/img/recipes/CLA-BBL-CHE.jpg"), or '' when there is none or the file is gone.
+// Production pages use the recipe's photo too.
+function invtestRecipePhotoUrl(?string $path): string
+{
+    require_once __DIR__ . '/../assets/photo.php';
+    return clPhotoUrl($path);
+}
+
+// A name with the recipe's photo in front of it (a whisk when it has none), for production tables.
+function invtestRecipeThumbName(?string $photoPath, string $name): string
+{
+    $url = invtestRecipePhotoUrl($photoPath);
+    $thumb = $url !== ''
+        ? '<img class="cl-thumb" src="' . invtestEscape($url) . '" alt="" loading="lazy">'
+        : '<span class="cl-thumb" aria-hidden="true">' . (function_exists('clIcon') ? clIcon('whisk') : '') . '</span>';
+    return '<span class="cl-with-thumb">' . $thumb . '<span>' . invtestEscape($name) . '</span></span>';
+}
+
 function invtestEscape($value): string
 {
     return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
