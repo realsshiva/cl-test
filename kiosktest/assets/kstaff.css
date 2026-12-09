@@ -1,0 +1,79 @@
+/* kstaff.css - extras for the kiosk STAFF pages (counter, order pending, supply, records).
+ * They use the CakeLab staff design system (assets/css/staff.css, loaded by kioskStaffHead());
+ * this file only adds the few layouts that system does not have. The customer-facing kiosk
+ * screens use kiosk.css instead.
+ */
+
+/* Record pages: date picker beside the timeframe tabs, and the pager under a table */
+.kiosk-date-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 0; }
+.kiosk-date-filter .cl-field { margin: 0; min-width: 170px; }
+.kiosk-period { margin: 0 0 10px; color: var(--cl-muted); font-size: .9rem; }
+.kiosk-table-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.kiosk-pager { display: flex; align-items: center; gap: 10px; margin: 0; }
+.kiosk-pager [aria-disabled="true"] { opacity: .5; pointer-events: none; }
+.cl-table .cl-num { text-align: right; }
+.kiosk-nowrap { white-space: nowrap; }
+.kiosk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.kiosk-actions form { margin: 0; }
+
+/* Counter and Order Pending: order list on the left, the chosen order on the right */
+.ks-split { display: grid; grid-template-columns: minmax(270px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.ks-list { display: grid; gap: 8px; }
+.ks-order {
+    display: grid; gap: 4px; padding: 12px 14px;
+    border: 1px solid var(--cl-border); border-radius: var(--cl-radius);
+    background: var(--cl-surface); color: var(--cl-text); text-decoration: none;
+    transition: border-color .12s ease, box-shadow .12s ease;
+}
+.ks-order:hover { border-color: var(--cl-border-hover); }
+.ks-order[aria-current="true"] { border-color: var(--cl-accent); box-shadow: 0 0 0 3px rgba(var(--cl-accent-rgb), .14); background: var(--cl-accent-soft); }
+.ks-order-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ks-order-ticket { color: var(--cl-ink); font-size: 1.05rem; font-weight: 700; }
+.ks-order-amount { color: var(--cl-ink); font-weight: 700; white-space: nowrap; }
+.ks-order-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; color: var(--cl-muted); font-size: .84rem; }
+
+/* Lines of an order (counter cart, pending order cards) */
+.ks-lines { display: grid; gap: 10px; }
+.ks-line { padding: 14px 16px; border: 1px solid var(--cl-border); border-radius: var(--cl-radius); background: var(--cl-surface); }
+.ks-line-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ks-line-name { margin: 0; color: var(--cl-ink); font-family: inherit; font-size: 1rem; font-weight: 700; letter-spacing: 0; }
+.ks-line-sub { margin: 2px 0 0; color: var(--cl-muted); font-size: .84rem; }
+.ks-line-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--cl-border); }
+.ks-line-foot p { margin: 0; }
+.ks-details { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 12px; margin: 10px 0 0; padding: 9px 12px; border-radius: var(--cl-radius-sm); background: var(--cl-surface-2); font-size: .86rem; }
+.ks-details dt { color: var(--cl-muted); }
+.ks-details dd { margin: 0; color: var(--cl-text); overflow-wrap: anywhere; }
+/* A custom cake: its picture (custom/cpreview.php) beside what the customer chose */
+.ks-design { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; margin-top: 10px; }
+.ks-design .ks-details { flex: 1 1 240px; margin: 0; }
+.ks-cake { flex: 0 0 210px; margin: 0; padding: 6px; border: 1px solid var(--cl-border); border-radius: var(--cl-radius-sm); background: #fff; text-align: center; font-size: .82rem; }
+.ks-cake svg { display: block; width: 100%; height: auto; }
+.ks-cake figcaption { padding: 4px 4px 2px; color: var(--cl-muted); }
+.ks-cake figcaption a { display: block; font-weight: 600; }
+.ks-qty { display: inline-flex; align-items: center; gap: 6px; }
+.ks-qty form { margin: 0; }
+.ks-qty output { min-width: 1.8rem; text-align: center; font-weight: 700; }
+.ks-qty button { width: 32px; height: 32px; min-height: 0; padding: 0; border-radius: 50%; }
+.ks-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 16px 0 0; padding-top: 14px; border-top: 2px solid var(--cl-border); color: var(--cl-ink); font-size: 1.15rem; font-weight: 700; }
+.ks-footer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.ks-client { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 4px 18px; margin: 0 0 14px; padding: 10px 14px; border-radius: var(--cl-radius-sm); background: var(--cl-surface-2); font-size: .9rem; }
+.ks-client div { min-width: 0; }
+.ks-client dt { color: var(--cl-muted); font-size: .78rem; }
+.ks-client dd { margin: 0; color: var(--cl-ink); font-weight: 600; overflow-wrap: anywhere; }
+
+/* Stock meter on a pending-order card and on the stock pages */
+.ks-stock { display: inline-flex; align-items: center; gap: 6px; font-size: .86rem; font-weight: 600; }
+.ks-stock-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--cl-success); }
+.ks-stock.is-short .ks-stock-dot { background: var(--cl-danger); }
+.ks-stock.is-short { color: var(--cl-danger-dark); }
+.ks-stock.is-ok { color: var(--cl-success); }
+
+/* Figures list (Z-report, shift cards) */
+.ks-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0 28px; margin: 0; }
+.ks-figures div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--cl-border); }
+.ks-figures dt { color: var(--cl-muted); }
+.ks-figures dd { margin: 0; color: var(--cl-ink); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 900px) {
+    .ks-split { grid-template-columns: 1fr; }
+}

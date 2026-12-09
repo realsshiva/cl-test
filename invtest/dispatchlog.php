@@ -53,7 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 	$quantity = is_string($quantityInput)
 		? filter_var($quantityInput, FILTER_VALIDATE_INT)
 		: false;
-	$channel = is_string($channelInput) && $channelInput === 'POS-Retail'
+	$channel = is_string($channelInput) && in_array($channelInput, ['POS-Retail', 'POS-Kiosk'], true)
 		? $channelInput
 		: false;
 
@@ -103,10 +103,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			}
 			$availableQuantity = $record ? (int)$record['fgm-QtyStock'] - $pendingQuantity : 0;
 
+			// The kiosk receives a dispatch into its standard cake stock (m13.4) or its custom
+			// cake stock (m10.3), so the batch's recipe variant must be one of its cakes.
+			$kioskMatches = 0;
+			if ($record && $channel === 'POS-Kiosk') {
+				$kioskLookup = $conn->prepare(
+					'SELECT (SELECT COUNT(*) FROM `m13.3-cakefamily_variant` WHERE `recvar-Id` = ?)
+					      + (SELECT COUNT(*) FROM `m13.6-custom_cake_variant` WHERE `recvar-Id` = ?) AS `matches`'
+				);
+				$kioskVariantId = (string)$record['recvar-Id'];
+				$kioskLookup->bind_param('ss', $kioskVariantId, $kioskVariantId);
+				$kioskLookup->execute();
+				$kioskMatches = (int)$kioskLookup->get_result()->fetch_assoc()['matches'];
+				$kioskLookup->close();
+			}
+
 			// The POS can only receive a dispatch that matches one of its products,
 			// so check that here instead of leaving a dispatch it cannot accept.
 			$productMatches = 0;
-			if ($record) {
+			if ($record && $channel === 'POS-Retail') {
 				$productLookup = $conn->prepare(
 					'SELECT COUNT(*) AS `matches`
 					 FROM `m10.1-product_information` p
@@ -135,10 +150,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			} elseif ($quantity > $availableQuantity) {
 				$error = 'Dispatch quantity cannot exceed the available quantity of ' . $availableQuantity
 					. ($pendingQuantity > 0 ? ' (' . $pendingQuantity . ' already pending).' : '.');
-			} elseif ($productMatches === 0) {
+			} elseif ($channel === 'POS-Kiosk' && $kioskMatches === 0) {
+				$error = 'The kiosk has no standard or custom cake for "' . $record['rec-Name'] . '" ('
+					. ($record['recvar-Type'] ?? 'no variant') . '), so it could not receive this dispatch.';
+			} elseif ($channel === 'POS-Retail' && $productMatches === 0) {
 				$error = 'The POS has no product named "' . $record['rec-Name'] . '" ('
 					. ($record['recvar-Type'] ?? 'no variant') . ') in the matching category. Add it in the POS before dispatching.';
-			} elseif ($productMatches > 1) {
+			} elseif ($channel === 'POS-Retail' && $productMatches > 1) {
 				$error = 'The POS has more than one product named "' . $record['rec-Name'] . '" ('
 					. ($record['recvar-Type'] ?? 'no variant') . '). Remove the duplicate before dispatching.';
 			} else {

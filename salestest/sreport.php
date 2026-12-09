@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../invtest/auth.php';
 invtestRequireStaff();
 require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/kiosk_sales.php';
 
 function e($value): string
 {
@@ -108,6 +109,7 @@ $paymentModeTotals = [
 ];
 $kioskPaymentModeTotals = $paymentModeTotals;
 $voidAdjustmentTotals = ['items' => 0, 'sales' => 0.0];
+$kioskVoidAdjustmentTotals = ['items' => 0, 'sales' => 0.0];
 
 if ($loadError === '') {
 	try {
@@ -158,17 +160,16 @@ if ($loadError === '') {
 		}
 		$paymentModesQuery->close();
 
-		// PoS-Kiosk: payments taken at the kiosk counter (kiosktest/posk/kcounter.php).
-		// Kiosk orders have no senior-citizen discount, so gross equals net.
+		// PoS-Kiosk: orders paid at the kiosk counter (kiosktest/posk/kcounter.php), net of items
+		// voided after payment (see kiosk_sales.php). No senior-citizen discount, so gross equals net.
 		$kioskTotalsQuery = $conn->prepare(
 			'SELECT COUNT(*) AS `orders`,
 			        COALESCE(SUM(`ktm-AmountDue`), 0) AS `net`
-			 FROM `m14.3-kiosktransaction_master`
+			 FROM ' . KIOSK_SALES_SQL . ' AS `kiosk`
 			 WHERE `ktm-TransactionDate` >= ?
-			   AND `ktm-TransactionDate` < ?
-			   AND `ktm-Status` = ?'
+			   AND `ktm-TransactionDate` < ?'
 		);
-		$kioskTotalsQuery->bind_param('sss', $startDateTime, $endDateTime, $completedStatus);
+		$kioskTotalsQuery->bind_param('ss', $startDateTime, $endDateTime);
 		$kioskTotalsQuery->execute();
 		$kioskTotals = $kioskTotalsQuery->get_result()->fetch_assoc();
 		$kioskTotalsQuery->close();
@@ -184,13 +185,12 @@ if ($loadError === '') {
 
 		$kioskPaymentModesQuery = $conn->prepare(
 			'SELECT `ktm-PaymentMode`, COALESCE(SUM(`ktm-AmountDue`), 0) AS `totalCollected`
-			 FROM `m14.3-kiosktransaction_master`
+			 FROM ' . KIOSK_SALES_SQL . ' AS `kiosk`
 			 WHERE `ktm-TransactionDate` >= ?
 			   AND `ktm-TransactionDate` < ?
-			   AND `ktm-Status` = ?
 			 GROUP BY `ktm-PaymentMode`'
 		);
-		$kioskPaymentModesQuery->bind_param('sss', $startDateTime, $endDateTime, $completedStatus);
+		$kioskPaymentModesQuery->bind_param('ss', $startDateTime, $endDateTime);
 		$kioskPaymentModesQuery->execute();
 		$kioskPaymentModesResult = $kioskPaymentModesQuery->get_result();
 		while ($paymentMode = $kioskPaymentModesResult->fetch_assoc()) {
@@ -222,6 +222,29 @@ if ($loadError === '') {
 		$voidAdjustmentTotals = [
 			'items' => (int)$voidTotals['voidedItems'],
 			'sales' => (float)$voidTotals['voidedSales'],
+		];
+
+		// Kiosk voids (m14.5-kioskvoid_master): every voided item is counted; only items voided
+		// after payment (Post-Checkout) take money off the sales.
+		$kioskVoidTotalsQuery = $conn->prepare(
+			'SELECT COALESCE(SUM(`kvm-Quantity`), 0) AS `voidedItems`,
+			        COALESCE(SUM(
+			            CASE WHEN `kvm-VoidType` = ? THEN `kvm-LineTotal` ELSE 0 END
+			        ), 0) AS `voidedSales`
+			 FROM `m14.5-kioskvoid_master`
+			 WHERE `kvm-Transactiondate` >= ?
+			   AND `kvm-Transactiondate` < ?'
+		);
+		$kioskVoidTotalsQuery->bind_param('sss', $postCheckoutType, $startDateTime, $endDateTime);
+		$kioskVoidTotalsQuery->execute();
+		$kioskVoidTotals = $kioskVoidTotalsQuery->get_result()->fetch_assoc();
+		$kioskVoidTotalsQuery->close();
+		if (!$kioskVoidTotals || !isset($kioskVoidTotals['voidedItems'], $kioskVoidTotals['voidedSales'])) {
+			throw new RuntimeException('The database did not return kiosk void totals.');
+		}
+		$kioskVoidAdjustmentTotals = [
+			'items' => (int)$kioskVoidTotals['voidedItems'],
+			'sales' => (float)$kioskVoidTotals['voidedSales'],
 		];
 	} catch (mysqli_sql_exception | RuntimeException $exception) {
 		error_log('Sales report totals query error: ' . $exception->getMessage());
@@ -455,7 +478,32 @@ if ($loadError === '') {
 						</div>
 					<?php endif; ?>
 				</div>
-				<div class="channel-panel" id="adjustments-kiosk" data-adjustment-panel="kiosk" hidden><p class="audit-placeholder">Kiosk adjustments are not recorded yet.</p></div>
+				<div class="channel-panel" id="adjustments-kiosk" data-adjustment-panel="kiosk" hidden>
+					<?php if ($loadError !== ''): ?>
+						<p class="cl-alert cl-alert-danger" role="alert"><?= e($loadError) ?></p>
+					<?php else: ?>
+						<div class="cl-table-wrap">
+							<table class="cl-table">
+								<thead>
+									<tr>
+										<th scope="col">Adjustment</th>
+										<th scope="col" class="cl-num">Total</th>
+									</tr>
+								</thead>
+								<tbody>
+									<tr>
+										<th scope="row">Total Voided Items</th>
+										<td class="cl-num"><?= e($kioskVoidAdjustmentTotals['items']) ?></td>
+									</tr>
+									<tr>
+										<th scope="row">Total Void Sales</th>
+										<td class="cl-num"><?= e(reportMoney($kioskVoidAdjustmentTotals['sales'])) ?></td>
+									</tr>
+								</tbody>
+							</table>
+						</div>
+					<?php endif; ?>
+				</div>
 			</section>
 		</div>
 	</main>

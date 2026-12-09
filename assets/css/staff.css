@@ -436,6 +436,7 @@ body:has(> .cl-sidebar)::before {
 .cl-system-link[data-system="inventory"] .cl-system-dot { background: #2563eb; }
 .cl-system-link[data-system="pos"] .cl-system-dot { background: #0f766e; }
 .cl-system-link[data-system="sales"] .cl-system-dot { background: #7c3aed; }
+.cl-system-link[data-system="kiosk"] .cl-system-dot { background: #d92323; }
 .cl-system-dot .cl-icon { width: 20px; height: 20px; }
 
 /* ---------- Sidebar ---------- */
@@ -1013,6 +1014,186 @@ html:has(> body.cl-embedded), body.cl-embedded { background: transparent; }
 .cl-auth-title { margin: 0; text-align: center; font-family: var(--cl-font-display); font-weight: 400; font-size: 1.75rem; }
 .cl-auth-subtitle { margin: 4px 0 22px; color: var(--cl-muted); text-align: center; }
 .cl-auth-footer { margin-top: 18px; color: var(--cl-muted); font-size: .85rem; text-align: center; }
+
+/* Sign-in screens (invlogin, plogin, slogin): a simple, corporate card centred on the
+   system's canvas. Logo and title, then either the choice buttons or the sign-in form,
+   then the links to the other systems and a copyright line under the card. */
+.cl-login {
+    display: grid;
+    place-items: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding: 40px 18px;
+    background: var(--cl-canvas);
+    color: var(--cl-text);
+}
+.cl-login-main { display: grid; justify-items: center; gap: 22px; width: min(420px, 100%); }
+.cl-login-card {
+    width: 100%;
+    padding: 36px 36px 32px;
+    border: 1px solid var(--cl-border);
+    border-top: 4px solid var(--cl-accent);
+    border-radius: var(--cl-radius);
+    background: var(--cl-surface);
+    box-shadow: var(--cl-shadow);
+}
+
+.cl-login-logo {
+    --logo-height: 34px;
+    position: relative;
+    display: block;
+    flex: none;
+    overflow: hidden;
+    width: calc(var(--logo-height) * var(--logo-w, 2772) / 624);
+    height: var(--logo-height);
+    margin: 0 auto 26px;
+}
+.cl-login-logo img {
+    position: absolute;
+    top: calc(var(--logo-height) * -1182 / 624);
+    left: calc(var(--logo-height) * var(--logo-x, 156) / -624);
+    width: calc(var(--logo-height) * 3072 / 624);
+    height: calc(var(--logo-height) * 3072 / 624);
+    max-width: none;
+}
+.cl-login-title { margin: 0 0 22px; color: var(--cl-ink); font-family: var(--cl-font); font-size: 1.45rem; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; text-align: center; }
+
+/* Choices (Admin / Baker, Log In / Z-Report) */
+.cl-login-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cl-login-choices form { display: contents; }
+.cl-login-choice {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 20px 10px 16px;
+    border: 1px solid var(--cl-border-strong);
+    border-radius: var(--cl-radius-sm);
+    background: var(--cl-surface);
+    box-shadow: none;
+    color: var(--cl-ink);
+    font: inherit;
+    font-weight: 600;
+    font-size: .98rem;
+    white-space: normal;
+    cursor: pointer;
+    transition: border-color .15s, background-color .15s;
+}
+.cl-login-choice-icon {
+    display: grid;
+    place-items: center;
+    width: 46px;
+    height: 46px;
+    border-radius: var(--cl-radius-sm);
+    background: var(--cl-accent-soft);
+    color: var(--cl-accent);
+}
+.cl-login-choice-icon .cl-icon { width: 22px; height: 22px; }
+.cl-login-choice-icon i { width: 24px; height: 24px; background: currentColor; -webkit-mask: var(--art) center / contain no-repeat; mask: var(--art) center / contain no-repeat; }
+.cl-login-choice:hover:not(:disabled) { border-color: var(--cl-accent); background: var(--cl-surface-2); color: var(--cl-ink); }
+.cl-login-choice:focus-visible { border-color: var(--cl-accent); outline: 3px solid rgba(var(--cl-accent-rgb), .25); outline-offset: 1px; }
+.cl-login-choice:disabled { background: var(--cl-surface-2); color: var(--cl-faint); cursor: not-allowed; }
+.cl-login-choice:disabled .cl-login-choice-icon { background: var(--cl-track); color: var(--cl-faint); }
+
+/* Fields */
+.cl-login-field { margin-bottom: 16px; }
+.cl-login-field > label { color: var(--cl-text-2); font-size: .85rem; font-weight: 600; }
+.cl-login-input { position: relative; }
+.cl-login-input > .cl-icon {
+    position: absolute;
+    top: 50%;
+    left: 13px;
+    width: 18px;
+    height: 18px;
+    color: var(--cl-faint);
+    pointer-events: none;
+    transform: translateY(-50%);
+}
+.cl-login-input:focus-within > .cl-icon { color: var(--cl-accent); }
+.cl-login .cl-login-input input { min-height: 44px; padding-left: 40px; border-radius: var(--cl-radius-sm); font-size: .98rem; }
+.cl-login .cl-login-password input { padding-right: 46px; }
+.cl-login-reveal {
+    position: absolute;
+    top: 50%;
+    right: 5px;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--cl-muted);
+    cursor: pointer;
+    box-shadow: none;
+    transform: translateY(-50%);
+}
+.cl-login-reveal:hover { background: var(--cl-hover); color: var(--cl-ink); }
+.cl-login-reveal .cl-icon { width: 18px; height: 18px; }
+.cl-login-caps { display: flex; align-items: center; gap: 6px; margin: -8px 0 14px; color: var(--cl-warning); font-size: .84rem; font-weight: 600; }
+.cl-login-caps .cl-icon { width: 15px; height: 15px; }
+.cl-login-caps[hidden] { display: none; }
+
+.cl-login-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: -10px 0 10px -8px;
+    padding: 6px 10px 6px 6px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--cl-muted);
+    font: inherit;
+    font-size: .88rem;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: none;
+}
+.cl-login-back:hover { background: var(--cl-hover); color: var(--cl-ink); }
+.cl-login-back .cl-icon { width: 16px; height: 16px; }
+
+.cl-login .cl-login-submit {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 46px;
+    margin-top: 6px;
+    border: 0;
+    border-radius: var(--cl-radius-sm);
+    background: var(--cl-accent);
+    box-shadow: none;
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    font-size: 1rem;
+    cursor: pointer;
+    transition: background-color .15s;
+}
+.cl-login .cl-login-submit:hover:not(:disabled) { background: var(--cl-accent-dark); }
+.cl-login .cl-login-submit:focus-visible { outline: 3px solid rgba(var(--cl-accent-rgb), .3); outline-offset: 2px; }
+.cl-login-submit[aria-busy="true"] { opacity: .75; cursor: progress; }
+
+.cl-login .cl-alert { display: flex; align-items: flex-start; gap: 9px; margin: 0 0 18px; border-radius: var(--cl-radius-sm); font-size: .9rem; }
+.cl-login .cl-alert .cl-icon { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+
+/* Under the card: other systems, copyright */
+.cl-login-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 16px; color: var(--cl-muted); font-size: .86rem; }
+.cl-login-system { display: inline-flex; align-items: center; gap: 7px; color: var(--cl-text-2); font-weight: 600; text-decoration: none; }
+.cl-login-system:hover { color: var(--cl-ink); text-decoration: underline; text-underline-offset: 3px; }
+.cl-login-system-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
+.cl-login-copy { margin: -10px 0 0; color: var(--cl-faint); font-size: .8rem; }
+
+@media (max-width: 520px) {
+    .cl-login { padding: 24px 14px; }
+    .cl-login-card { padding: 28px 22px 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .cl-login-choice, .cl-login-submit { transition: none; }
+}
 
 /* ---------- Responsive ---------- */
 @media (max-width: 1100px) {

@@ -77,50 +77,62 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Sign In · CakeLab Inventory</title>
     <?php require_once __DIR__ . '/../assets/staff.php'; clStaffHead('inventory'); ?>
-    <style>
-        .mode-buttons { display: grid; gap: 10px; }
-        .mode-buttons form { margin: 0; }
-        .admin-actions { display: grid; gap: 10px; margin-top: 6px; }
-    </style>
 </head>
 <body>
-    <main class="cl-auth">
-        <div class="cl-auth-card">
-            <img class="cl-auth-logo" src="<?= clStaffLogo('inventory') ?>" alt="CakeLab Inventory">
-            <h1 class="cl-auth-title">Inventory Sign In</h1>
-            <p class="cl-auth-subtitle">Select a mode to continue.</p>
+    <div class="cl-login" data-system="inventory">
+        <main class="cl-login-main">
+            <div class="cl-login-card">
+                <?= clLoginLogo('inventory') ?>
 
-            <?php if ($message !== ''): ?>
-                <p class="cl-alert cl-alert-danger" role="alert"><?= invtestEscape($message) ?></p>
-            <?php endif; ?>
+                <?php if ($message !== ''): ?>
+                    <p class="cl-alert cl-alert-danger" role="alert"><?= clIcon('alert') ?><span><?= invtestEscape($message) ?></span></p>
+                <?php endif; ?>
 
-            <div id="mode-selection" class="mode-buttons" <?= $showAdminForm ? 'hidden' : '' ?>>
-                <button class="cl-btn cl-btn-primary cl-btn-lg cl-btn-block" type="button" id="admin-mode">Admin</button>
-                <form method="post">
+                <section id="mode-selection" aria-labelledby="mode-heading" <?= $showAdminForm ? 'hidden' : '' ?>>
+                    <h1 class="cl-login-title" id="mode-heading">Sign in</h1>
+                    <div class="cl-login-choices">
+                        <button class="cl-login-choice" type="button" id="admin-mode">
+                            <span class="cl-login-choice-icon"><?= clIcon('user') ?></span>Admin
+                        </button>
+                        <form method="post">
+                            <input type="hidden" name="csrf_token" value="<?= invtestEscape($csrfToken) ?>">
+                            <input type="hidden" name="mode" value="baker">
+                            <button class="cl-login-choice" type="submit">
+                                <span class="cl-login-choice-icon"><i style="--art: url('/cl-test/assets/icons/navigation/operations.svg');"></i></span>Baker
+                            </button>
+                        </form>
+                    </div>
+                </section>
+
+                <form id="admin-form" method="post" data-cl-busy aria-labelledby="admin-heading" <?= $showAdminForm ? '' : 'hidden' ?>>
+                    <button class="cl-login-back" type="button" id="back-button"><?= clIcon('arrow-left') ?>Back</button>
+                    <h1 class="cl-login-title" id="admin-heading">Admin sign in</h1>
                     <input type="hidden" name="csrf_token" value="<?= invtestEscape($csrfToken) ?>">
-                    <input type="hidden" name="mode" value="baker">
-                    <button class="cl-btn cl-btn-secondary cl-btn-lg cl-btn-block" type="submit">Baker</button>
+                    <input type="hidden" name="mode" value="admin">
+                    <div class="cl-field cl-login-field">
+                        <label for="username">Username</label>
+                        <div class="cl-login-input"><?= clIcon('user') ?>
+                            <input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required
+                                value="<?= invtestEscape(is_string($_POST['username'] ?? null) ? trim($_POST['username']) : '') ?>">
+                        </div>
+                    </div>
+                    <div class="cl-field cl-login-field">
+                        <label for="password">Password</label>
+                        <div class="cl-login-input cl-login-password"><?= clIcon('lock') ?>
+                            <input id="password" name="password" type="password" autocomplete="current-password" required>
+                            <button class="cl-login-reveal" type="button" data-cl-reveal="password" aria-label="Show password" aria-pressed="false">
+                                <span data-icon="show"><?= clIcon('eye') ?></span><span data-icon="hide" hidden><?= clIcon('eye-off') ?></span>
+                            </button>
+                        </div>
+                    </div>
+                    <p class="cl-login-caps" data-cl-capslock="password" hidden><?= clIcon('alert') ?>Caps Lock is on</p>
+                    <button class="cl-login-submit" type="submit"><span data-busy-label="Signing in…">Sign in</span></button>
                 </form>
             </div>
-
-            <form id="admin-form" method="post" <?= $showAdminForm ? '' : 'hidden' ?>>
-                <input type="hidden" name="csrf_token" value="<?= invtestEscape($csrfToken) ?>">
-                <input type="hidden" name="mode" value="admin">
-                <div class="cl-field">
-                    <label for="username">Username</label>
-                    <input id="username" name="username" type="text" autocomplete="username" required>
-                </div>
-                <div class="cl-field">
-                    <label for="password">Password</label>
-                    <input id="password" name="password" type="password" autocomplete="current-password" required>
-                </div>
-                <div class="admin-actions">
-                    <button class="cl-btn cl-btn-primary cl-btn-lg cl-btn-block" type="submit">Sign in</button>
-                    <button class="cl-btn cl-btn-ghost cl-btn-block" type="button" id="back-button">Back</button>
-                </div>
-            </form>
-        </div>
-    </main>
+            <?= clLoginFooter('inventory') ?>
+        </main>
+    </div>
+    <?php clLoginFormScript(); ?>
     <script>
         const adminForm = document.getElementById('admin-form');
         const modeSelection = document.getElementById('mode-selection');
@@ -132,7 +144,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         document.getElementById('back-button').addEventListener('click', () => {
             adminForm.hidden = true;
             modeSelection.hidden = false;
+            document.getElementById('admin-mode').focus();
         });
+        if (!adminForm.hidden) {
+            document.getElementById(document.getElementById('username').value ? 'password' : 'username').focus();
+        }
     </script>
 </body>
 </html>

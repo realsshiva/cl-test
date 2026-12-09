@@ -44,17 +44,23 @@ function invtestRequireLogin(): void
     $accountVerified = true;
 }
 
-function invtestRedirectToSignIn(): void
+// True when the current request is a Sales system page (they share this sign-in session).
+function invtestIsSalesRequest(): bool
 {
     $requestedPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH);
-    $_SESSION['invtest_after_login'] = is_string($requestedPath)
-        && strpos($requestedPath, '/cl-test/salestest/') === 0
-            ? '/cl-test/salestest/dashboard.php'
-            : '/cl-test/invtest/dashboard.php';
+    return is_string($requestedPath) && strpos($requestedPath, '/cl-test/salestest/') === 0;
+}
+
+function invtestRedirectToSignIn(): void
+{
+    $isSales = invtestIsSalesRequest();
+    $_SESSION['invtest_after_login'] = $isSales
+        ? '/cl-test/salestest/dashboard.php'
+        : '/cl-test/invtest/dashboard.php';
 
     unset($_SESSION['invtest_user_id'], $_SESSION['invtest_user_name'], $_SESSION['invtest_user_role']);
     session_regenerate_id(true);
-    header('Location: /cl-test/invtest/invlogin.php');
+    header('Location: ' . ($isSales ? '/cl-test/salestest/slogin.php' : '/cl-test/invtest/invlogin.php'));
     exit;
 }
 
@@ -62,6 +68,11 @@ function invtestRequireStaff(): void
 {
     invtestRequireLogin();
     if (!in_array($_SESSION['invtest_user_role'], ['owner', 'admin'], true)) {
+        if (invtestIsSalesRequest()) {
+            // Sales is for owner and admin accounts; a Baker session is sent to the Sales sign-in.
+            header('Location: /cl-test/salestest/slogin.php');
+            exit;
+        }
         http_response_code(403);
         exit('This action is available to owners and admins only.');
     }

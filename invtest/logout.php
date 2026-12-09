@@ -10,10 +10,12 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST'
     exit('Invalid logout request.');
 }
 
+$returnToSales = ($_POST['from'] ?? '') === 'sales';
+
 $_SESSION = [];
 unset($_SESSION['invtest_after_login']);
 session_regenerate_id(true);
 session_destroy();
 
-header('Location: /cl-test/invtest/invlogin.php');
+header('Location: ' . ($returnToSales ? '/cl-test/salestest/slogin.php' : '/cl-test/invtest/invlogin.php'));
 exit;

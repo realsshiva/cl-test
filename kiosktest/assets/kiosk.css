@@ -1407,3 +1407,292 @@ body::before {
         animation: none;
     }
 }
+
+/* ==========================================================================
+   Cart: custom cake lines and the client details step (cart.php)
+   ========================================================================== */
+
+/* ---------- Cart: custom cake lines ---------- */
+.kiosk-cart-item__tag {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    background: var(--k-blush);
+    color: var(--k-red);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    vertical-align: middle;
+}
+
+/* ---------- Cart: the client details step ---------- */
+.kiosk-client-dialog {
+    width: min(92vw, 38rem);
+    max-height: 94vh;
+    padding: 0;
+    border: 0;
+    border-radius: 1.5rem;
+    background: var(--k-surface);
+    color: var(--k-ink);
+    box-shadow: 0 2rem 4rem -1rem rgb(var(--k-shadow) / 45%);
+}
+
+.kiosk-client-dialog::backdrop {
+    background: rgb(41 33 30 / 55%);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+}
+
+.kiosk-client-dialog form {
+    display: grid;
+    gap: 1rem;
+    padding: 1.75rem;
+}
+
+.kiosk-client-dialog__head h2 {
+    margin: 0 0 0.3rem;
+    font-family: "Baloo", "Inter", Arial, sans-serif;
+    font-size: 1.9rem;
+    font-weight: 400;
+    line-height: 1.1;
+}
+
+.kiosk-client-dialog__head p {
+    margin: 0;
+    color: var(--k-text-2);
+    line-height: 1.45;
+}
+
+.kiosk-client-dialog__error {
+    margin: 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid rgb(155 48 40 / 30%);
+    border-radius: 0.75rem;
+    background: var(--k-blush);
+    color: var(--k-error);
+    font-weight: 600;
+}
+
+.kiosk-client-field {
+    display: grid;
+    gap: 0.35rem;
+}
+
+.kiosk-client-field > span {
+    font-weight: 700;
+}
+
+.kiosk-client-field input,
+.kiosk-client-field textarea {
+    width: 100%;
+    min-height: 3.5rem;
+    padding: 0.75rem 1rem;
+    border: 2px solid var(--k-line-strong);
+    border-radius: 0.9rem;
+    background: #fff;
+    color: var(--k-ink);
+    font: inherit;
+    font-size: 1.1rem;
+}
+
+.kiosk-client-field textarea {
+    min-height: 6.5rem;
+    resize: none;
+    line-height: 1.4;
+}
+
+.kiosk-client-field input:focus,
+.kiosk-client-field textarea:focus {
+    border-color: var(--k-red);
+    outline: none;
+    box-shadow: 0 0 0 4px rgb(217 35 35 / 12%);
+}
+
+.kiosk-client-field small {
+    color: var(--k-muted);
+    font-size: 0.82rem;
+}
+
+.kiosk-client-dialog__total {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0;
+    padding: 0.9rem 1rem;
+    border-radius: 0.9rem;
+    background: var(--k-cream);
+    color: var(--k-text-2);
+}
+
+.kiosk-client-dialog__total strong {
+    color: var(--k-red);
+    font-size: 1.3rem;
+}
+
+.kiosk-client-dialog__actions {
+    display: flex;
+    gap: 0.75rem;
+}
+
+.kiosk-client-dialog__actions button {
+    min-height: 3.5rem;
+    flex: 1 1 0;
+    padding: 0.75rem 1.25rem;
+    border: 0;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 1.05rem;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.kiosk-client-dialog__cancel {
+    box-shadow: inset 0 0 0 2px var(--k-line-strong);
+    background: var(--k-surface);
+    color: var(--k-ink);
+}
+
+.kiosk-client-dialog__submit {
+    background: linear-gradient(180deg, var(--k-red-bright) 0%, var(--k-red) 100%);
+    box-shadow: var(--k-shadow-red);
+    color: #fff;
+}
+
+.kiosk-client-dialog__submit:hover {
+    background: var(--k-red-deep);
+}
+
+.kiosk-client-dialog__actions button:focus-visible {
+    outline: 3px solid var(--k-focus);
+    outline-offset: 2px;
+}
+
+@media (max-width: 560px) {
+    .kiosk-client-dialog form {
+        padding: 1.25rem;
+    }
+
+    .kiosk-client-dialog__actions {
+        flex-direction: column-reverse;
+    }
+}
+
+@media (max-height: 720px) {
+    .kiosk-client-dialog form {
+        gap: 0.7rem;
+        padding: 1.15rem 1.5rem;
+    }
+
+    .kiosk-client-dialog__head h2 {
+        font-size: 1.5rem;
+    }
+
+    .kiosk-client-field input {
+        min-height: 3rem;
+    }
+
+    .kiosk-client-field textarea {
+        min-height: 4.75rem;
+    }
+}
+
+/* ==========================================================================
+   Start screen as a cake (landing.php)
+   A white card with strawberry glaze running down from its top edge
+   (landing-drip.png) and a cream, cherry and macaron topper sitting on it
+   (landing-topper.png); both were rendered in Blender.
+   Everything inside is sized in em from the card's width (--cake-w), so the
+   whole cake scales to fit a landscape or a portrait kiosk screen.
+   ========================================================================== */
+.landing--cake {
+    gap: 0;
+    overflow: hidden;
+    background:
+        radial-gradient(circle at 50% 38%, rgb(255 255 255 / 92%) 0%, rgb(255 255 255 / 0%) 62%),
+        radial-gradient(rgb(217 35 35 / 9%) 0.14rem, transparent 0.17rem) 0 0 / 3rem 3rem,
+        radial-gradient(rgb(255 145 77 / 12%) 0.14rem, transparent 0.17rem) 1.5rem 1.5rem / 3rem 3rem,
+        linear-gradient(180deg, #fff8f4 0%, #ffe7dc 100%);
+}
+
+.landing-cake {
+    --cake-w: min(86vw, 52rem, 58vh);
+    width: var(--cake-w);
+    font-size: calc(var(--cake-w) / 36);   /* 1em = 1/36 of the card's width */
+}
+
+/* The topper stands on the card's top edge: its cream base dips into the glaze. */
+.landing-cake__topper {
+    position: relative;
+    z-index: 2;
+    display: block;
+    width: 17.5em;
+    height: auto;
+    margin: 0 auto -2.35em;
+    /* The picture has no shadow of its own: this one falls on the glaze. */
+    filter: drop-shadow(0 0.35em 0.4em rgb(110 20 16 / 32%));
+    pointer-events: none;
+    user-select: none;
+}
+
+.landing-cake__card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.1em;
+    overflow: hidden;
+    padding: 8.6em 3em 2.6em;
+    border-radius: 2.4em;
+    background: var(--k-surface);
+    box-shadow:
+        0 0 0 1px rgb(var(--k-shadow) / 5%),
+        0 0.3em 0.6em rgb(var(--k-shadow) / 6%),
+        0 2.6em 4em -1.6em rgb(var(--k-shadow) / 34%);
+}
+
+.landing-cake__drips {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: auto;
+    pointer-events: none;
+    user-select: none;
+}
+
+.landing-cake .landing__logo {
+    width: 20em;
+    margin-block: -1.2em -0.6em;
+}
+
+.landing-cake .landing__branch {
+    width: 100%;
+    height: 2.75em;
+}
+
+.landing-cake .landing__start {
+    min-width: 11em;
+    min-height: 2.6em;
+    margin-top: 0.5em;
+    font-size: 1.9em;
+}
+
+.landing-cake__hint {
+    margin: 0;
+    color: var(--k-muted);
+    font-size: max(1em, 0.95rem);
+    font-weight: 500;
+}
+
+@media (max-height: 640px) {
+    .landing--cake {
+        gap: 0;
+    }
+
+    .landing-cake .landing__logo {
+        width: 20em;
+    }
+}

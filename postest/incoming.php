@@ -75,6 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 				 LEFT JOIN `m222-recipe_variant3` v
 				   ON v.`recvar-Id` = dl.`dl-RecipeVariant` AND v.`rec-Id` = dl.`rec-Id`
 				 WHERE dl.`dl-Id` = ? AND dl.`dl-Status` = \'Pending\'
+				   AND dl.`dl-Channel` = \'POS-Retail\'
 				 FOR UPDATE'
 			);
 			$dispatchLookup->bind_param('i', $dispatchId);
@@ -236,7 +237,7 @@ try {
 		 JOIN `m22-recipe_master` r ON r.`rec-Id` = dl.`rec-Id`
 		 LEFT JOIN `m222-recipe_variant3` v ON v.`recvar-Id` = dl.`dl-RecipeVariant`
 		 JOIN `m4-finishedgoods_master` fg ON fg.`fgm-Id` = dl.`fgm-Id`
-		 WHERE dl.`dl-Status` = \'Pending\'
+		 WHERE dl.`dl-Status` = \'Pending\' AND dl.`dl-Channel` = \'POS-Retail\'
 		 ORDER BY dl.`dl-Timestamp` DESC, dl.`dl-Id` DESC'
 	);
 } catch (mysqli_sql_exception $exception) {

@@ -23,6 +23,7 @@ if (!function_exists('invtestAccountMenuItems')) {
         <?php endif; ?>
         <form method="post" action="/cl-test/invtest/logout.php">
             <input type="hidden" name="csrf_token" value="<?= invtestEscape(invtestCsrfToken()) ?>">
+            <?php if ($isSalesSystem): ?><input type="hidden" name="from" value="sales"><?php endif; ?>
             <button class="cl-menu-item" type="submit"><?= clIcon('logout') ?>Log out</button>
         </form>
         <?php

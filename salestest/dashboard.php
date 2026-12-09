@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../invtest/auth.php';
 invtestRequireStaff();
 require_once __DIR__ . '/../invtest/db.php';
+require_once __DIR__ . '/kiosk_sales.php';
 
 function e($value): string
 {
@@ -31,7 +32,7 @@ function dashboardUrl(array $parameters): string
 }
 
 // Completed orders and net revenue across every channel that records sales:
-// PoS-Retail (m11.1-transaction_master) and PoS-Kiosk (m14.3-kiosktransaction_master).
+// PoS-Retail (m11.1-transaction_master) and PoS-Kiosk (paid kiosk orders, see kiosk_sales.php).
 function dashboardSalesMetrics(mysqli $conn, string $startDateTime, string $endDateTime): array
 {
 	$query = $conn->prepare(
@@ -43,15 +44,15 @@ function dashboardSalesMetrics(mysqli $conn, string $startDateTime, string $endD
 		     WHERE `tm-TransactionDate` >= ? AND `tm-TransactionDate` < ? AND `tm-Status` = ?
 		     UNION ALL
 		     SELECT `ktm-AmountDue`
-		     FROM `m14.3-kiosktransaction_master`
-		     WHERE `ktm-TransactionDate` >= ? AND `ktm-TransactionDate` < ? AND `ktm-Status` = ?
+		     FROM ' . KIOSK_SALES_SQL . ' AS `kiosk`
+		     WHERE `ktm-TransactionDate` >= ? AND `ktm-TransactionDate` < ?
 		 ) AS `sales`'
 	);
 	$completedStatus = 'Completed';
 	$query->bind_param(
-		'ssssss',
+		'sssss',
 		$startDateTime, $endDateTime, $completedStatus,
-		$startDateTime, $endDateTime, $completedStatus
+		$startDateTime, $endDateTime
 	);
 	$query->execute();
 	$metrics = $query->get_result()->fetch_assoc();
@@ -199,12 +200,11 @@ if ($loadError === '') {
 
 		$kioskShareQuery = $conn->prepare(
 			'SELECT COALESCE(SUM(`ktm-AmountDue`), 0) AS `netRevenue`
-			 FROM `m14.3-kiosktransaction_master`
+			 FROM ' . KIOSK_SALES_SQL . ' AS `kiosk`
 			 WHERE `ktm-TransactionDate` >= ?
-			   AND `ktm-TransactionDate` < ?
-			   AND `ktm-Status` = ?'
+			   AND `ktm-TransactionDate` < ?'
 		);
-		$kioskShareQuery->bind_param('sss', $shareStartDateTime, $shareEndDateTime, $completedStatus);
+		$kioskShareQuery->bind_param('ss', $shareStartDateTime, $shareEndDateTime);
 		$kioskShareQuery->execute();
 		$kioskShareResult = $kioskShareQuery->get_result()->fetch_assoc();
 		$kioskShareQuery->close();
@@ -217,13 +217,12 @@ if ($loadError === '') {
 		$kioskTrendQuery = $conn->prepare(
 			'SELECT DATE_FORMAT(`ktm-TransactionDate`, ?) AS `bucket`,
 			        COALESCE(SUM(`ktm-AmountDue`), 0) AS `netRevenue`
-			 FROM `m14.3-kiosktransaction_master`
+			 FROM ' . KIOSK_SALES_SQL . ' AS `kiosk`
 			 WHERE `ktm-TransactionDate` >= ?
 			   AND `ktm-TransactionDate` < ?
-			   AND `ktm-Status` = ?
 			 GROUP BY `bucket`'
 		);
-		$kioskTrendQuery->bind_param('ssss', $kioskTrendFormat, $trendStartDateTime, $trendEndDateTime, $completedStatus);
+		$kioskTrendQuery->bind_param('sss', $kioskTrendFormat, $trendStartDateTime, $trendEndDateTime);
 		$kioskTrendQuery->execute();
 		$kioskTrendResult = $kioskTrendQuery->get_result();
 		while ($row = $kioskTrendResult->fetch_assoc()) {
@@ -303,18 +302,18 @@ if ($loadError === '') {
 		$topItemsQuery->close();
 
 		$topKioskItemsQuery = $conn->prepare(
-			'SELECT i.`kci-ProductName`, SUM(i.`kci-Quantity`) AS `quantitySold`
-			 FROM `m14.2-kioskcart_item` i
-			 JOIN `m14.3-kiosktransaction_master` t
+			'SELECT i.`productName` AS `kci-ProductName`, SUM(i.`quantity`) AS `quantitySold`
+			 FROM ' . KIOSK_SALE_ITEMS_SQL . ' AS i
+			 JOIN ' . KIOSK_SALES_SQL . ' AS t
 			   ON t.`kcm-OrderId` = i.`kcm-OrderId`
 			 WHERE t.`ktm-TransactionDate` >= ?
 			   AND t.`ktm-TransactionDate` < ?
-			   AND t.`ktm-Status` = ?
-			 GROUP BY i.`kci-ProductName`
-			 ORDER BY `quantitySold` DESC, i.`kci-ProductName` ASC
+			 GROUP BY i.`productName`
+			 HAVING SUM(i.`quantity`) > 0
+			 ORDER BY `quantitySold` DESC, i.`productName` ASC
 			 LIMIT 5'
 		);
-		$topKioskItemsQuery->bind_param('sss', $shareStartDateTime, $shareEndDateTime, $completedStatus);
+		$topKioskItemsQuery->bind_param('ss', $shareStartDateTime, $shareEndDateTime);
 		$topKioskItemsQuery->execute();
 		$topKioskItemsResult = $topKioskItemsQuery->get_result();
 		while ($item = $topKioskItemsResult->fetch_assoc()) {

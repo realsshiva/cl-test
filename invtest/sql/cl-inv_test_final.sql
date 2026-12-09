@@ -1,7 +1,11 @@
--- CakeLab database `cl-inv_test` — finalized dump (live DB after POS Part 2), 2026-12-09 01:42
+-- CakeLab database `cl-inv_test` — finalized dump (live DB after the Kiosk build, Cake Builder and round cakes), 2026-12-09
 -- Import into an empty database named cl-inv_test.
--- POS sales now live in `m11.1-transaction_master2` / `m11.2-order_items2`; the old
+-- Includes every migration so far: postest/migrations/20261209_pos_part2_transaction_tables.sql,
+-- kiosktest/migrations/20261209_kiosk_build.sql, kiosktest/migrations/20261209_kiosk_cake_builder.sql
+-- and kiosktest/migrations/20261209_kiosk_round_cakes.sql.
+-- POS sales live in `m11.1-transaction_master2` / `m11.2-order_items2`; the old
 -- `m11.1-transaction_master` / `m11.2-order_items` tables are kept as a read-only archive.
+-- Custom cake prices (`m13.6-custom_cake_variant`.`ccv-Price`) are placeholder amounts to be reviewed.
 
 -- MariaDB dump 10.19  Distrib 10.4.32-MariaDB, for Win64 (AMD64)
 --
@@ -133,6 +137,36 @@ LOCK TABLES `m10.2-product_stock` WRITE;
 /*!40000 ALTER TABLE `m10.2-product_stock` DISABLE KEYS */;
 INSERT INTO `m10.2-product_stock` VALUES (3,4,NULL,NULL,0,'2026-11-30'),(4,4,NULL,NULL,0,'2026-11-30'),(5,9,NULL,NULL,0,'2026-11-30'),(6,9,NULL,NULL,0,'2026-11-05'),(7,10,NULL,NULL,0,'2026-11-30'),(8,11,NULL,NULL,0,'2026-11-30'),(9,8,NULL,NULL,0,'2026-11-30'),(10,11,NULL,NULL,0,'2026-11-30'),(17,10,NULL,NULL,0,NULL),(18,8,NULL,NULL,0,'2026-12-30'),(19,4,NULL,5,0,'2026-11-30'),(20,11,NULL,5,1,'2026-12-27');
 /*!40000 ALTER TABLE `m10.2-product_stock` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `m10.3-kproduct_stock`
+--
+
+DROP TABLE IF EXISTS `m10.3-kproduct_stock`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `m10.3-kproduct_stock` (
+  `kps-Id` int(11) NOT NULL AUTO_INCREMENT,
+  `ccv-Id` int(11) NOT NULL,
+  `kdr-Id` int(11) NOT NULL,
+  `kps-Qty` int(11) NOT NULL DEFAULT 0,
+  `ptc-Expiry` date NOT NULL,
+  PRIMARY KEY (`kps-Id`),
+  KEY `fkccv` (`ccv-Id`),
+  KEY `fkkdr` (`kdr-Id`),
+  CONSTRAINT `fkccv` FOREIGN KEY (`ccv-Id`) REFERENCES `m13.6-custom_cake_variant` (`ccv-Id`),
+  CONSTRAINT `fkkdr` FOREIGN KEY (`kdr-Id`) REFERENCES `m19-kdispatch_record` (`kdr-Id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `m10.3-kproduct_stock`
+--
+
+LOCK TABLES `m10.3-kproduct_stock` WRITE;
+/*!40000 ALTER TABLE `m10.3-kproduct_stock` DISABLE KEYS */;
+/*!40000 ALTER TABLE `m10.3-kproduct_stock` ENABLE KEYS */;
 UNLOCK TABLES;
 
 --
@@ -377,7 +411,7 @@ CREATE TABLE `m111-ingredient_item` (
 
 LOCK TABLES `m111-ingredient_item` WRITE;
 /*!40000 ALTER TABLE `m111-ingredient_item` DISABLE KEYS */;
-INSERT INTO `m111-ingredient_item` VALUES (1,'MAS-DRY-APF','BATCH-1','Maya All-Purpose Flour','g',400.00,210.00,46.00,'2027-05-15'),(2,'MAS-DRY-APF','BATCH-2','White King All-Purpose Flour','kg',50.00,0.99,92.50,'2026-07-16'),(3,'MAS-DRY-APF','BATCH-3','White King All-Purpose Flour','g',400.00,400.00,40.00,'2026-07-15'),(4,'MAS-DRY-APF','BATCH-2','White King All-Purpose Flour','kg',50.00,0.00,92.50,'2027-06-20'),(5,'MAS-DRY-APF','BATCH-2','White King All-Purpose Flour','kg',50.00,0.00,92.50,'2027-06-20'),(6,'MAS-DRY-APF','BATCH-3','Wooden Spoon All-Purpose Flour','kg',30.00,19.98,1150.00,'2026-11-10'),(7,'MAS-DRY-APF','BATCH-3','Wooden Spoon All-Purpose Flour','kg',30.00,25.00,1150.00,'2026-11-10'),(8,'MAS-DRY-APF','BATCH-3','White King All-Purpose Flour','kg',50.00,15.00,2000.00,'2026-11-15'),(9,'MAS-DRY-APF','BATCH-4','White King All-Purpose Flour','g',400.00,400.00,350.00,'2026-08-22'),(10,'MAS-DRY-APF','BATCH-1','sean1','g',30.00,30.00,65.00,'2026-08-29'),(11,'MAS-DRY-APF','BATCH-4','sean2','g',60.00,60.00,65.00,'2026-08-27'),(12,'MAS-DRY-BF','BATCH-1','SampleBrand Bread Flour','g',200.00,200.00,300.00,'2026-09-25'),(13,'MAS-DRY-SLT','BATCH-1','SampleBrand Salt','g',2.00,2.00,1.00,'2026-09-19'),(14,'MAS-DRY-SLT','BATCH-1','SampleBrand Salt 2','g',2.00,2.00,2.00,'2026-09-24'),(15,'MAS-DRY-WSR','BATCH-1','SampleBrand Sugar','g',20.00,20.00,30.00,'2026-10-01'),(16,'MAS-DRY-YST','BATCH-1','SampleBrand Yeast','g',5.00,5.00,20.00,'2026-09-23'),(17,'MAS-FRT-STR','BATCH-1','SampleBrand Strawberry','g',60.00,60.00,90.00,'2026-09-30'),(18,'MAS-TOP-CHC','BATCH-1','SampleBrand WhiteChocolate','g',100.00,100.00,80.00,'2026-09-29'),(19,'MAS-DAI-LBS','BATCH-1','SampleBrand Laminating Buttersheets','g',40.00,40.00,700.00,'2026-09-30'),(20,'MAS-DAI-FM','BATCH-1','SampleBrand Fresh Milk','mL',50.00,50.00,300.00,'2026-10-01'),(21,'MAS-DAI-BTR','BATCH-1','SampleBrand Butter','g',30.00,30.00,100.00,'2026-09-29'),(22,'MAS-DAI-PM','BATCH-1','SampleBrand Powdered MIlk','g',20.00,20.00,15.00,'2026-09-30'),(23,'MAS-DRY-SLT','BATCH-1','White King All-Purpose Flour','g',40.00,0.00,50.00,'2026-09-19'),(24,'MAS-DRY-SLT','BATCH-1','SampleBrand Salt 3','g',40.00,40.00,50.00,'2026-09-18'),(25,'MAS-DRY-WSR','BATCH-1','SugarWhite','g',1000.00,0.00,300.00,'2026-10-31'),(26,'MAS-DRY-SLT','BATCH-1','SaltBae','g',500.00,450.00,200.00,'2026-10-31'),(27,'MAS-DRY-BF','BATCH-3','SampleBrand Bread Flour','g',50.00,0.00,30.00,'2026-10-31'),(28,'MAS-DRY-WSR','BATCH-1','SugarWhiteMax','kg',30.00,0.00,500.00,'2026-10-31'),(29,'MAS-DRY-BF','BATCH-1','SampleBrand Bread Flour','g',10.00,0.00,20.00,'2026-10-31'),(30,'MAS-DRY-BF','BATCH-3','SampleBrand Bread Flour','g',200.00,170.00,400.00,'2026-10-31'),(31,'MAS-DRY-WSR','BATCH-3','SampleBrand Sugar','g',200.00,170.00,300.00,'2026-10-31'),(32,'MAS-DRY-BF','BATCH-1','oldbrand','g',400.00,400.00,300.00,'2025-06-21'),(33,'MAS-DAI-BTR','BATCH-1','ButterCoco','g',200.00,200.00,400.00,'2026-10-31'),(34,'MAS-DRY-APF','BATCH-1','expbrand','g',100.00,100.00,50.00,'2026-10-28'),(35,'MAS-DRY-SLT','BATCH-1','SaltNovember','g',500.00,485.00,20.00,'2026-11-05'),(36,'MAS-DRY-WSR','BATCH-1','SugarNovember','g',500.00,490.00,100.00,'2026-11-30'),(37,'MAS-DAI-BTR','BATCH-1','ButterNovember','g',500.00,490.00,100.00,'2026-11-30'),(38,'MAS-DRY-BF','BATCH-1','BFlourNovember','g',500.00,440.00,100.00,'2026-11-30'),(39,'MAS-DRY-SLT','BATCH-1','SampleBrand Salt','g',100.00,100.00,50.00,'2026-11-30'),(40,'MAS-DRY-BF',NULL,'White King All-Purpose Flour','g',100.00,60.00,100.00,'2026-12-31');
+INSERT INTO `m111-ingredient_item` VALUES (1,'MAS-DRY-APF','BATCH-1','Maya All-Purpose Flour','g',400.00,200.00,46.00,'2027-05-15'),(2,'MAS-DRY-APF','BATCH-2','White King All-Purpose Flour','kg',50.00,0.99,92.50,'2026-07-16'),(3,'MAS-DRY-APF','BATCH-3','White King All-Purpose Flour','g',400.00,400.00,40.00,'2026-07-15'),(4,'MAS-DRY-APF','BATCH-2','White King All-Purpose Flour','kg',50.00,0.00,92.50,'2027-06-20'),(5,'MAS-DRY-APF','BATCH-2','White King All-Purpose Flour','kg',50.00,0.00,92.50,'2027-06-20'),(6,'MAS-DRY-APF','BATCH-3','Wooden Spoon All-Purpose Flour','kg',30.00,19.98,1150.00,'2026-11-10'),(7,'MAS-DRY-APF','BATCH-3','Wooden Spoon All-Purpose Flour','kg',30.00,25.00,1150.00,'2026-11-10'),(8,'MAS-DRY-APF','BATCH-3','White King All-Purpose Flour','kg',50.00,15.00,2000.00,'2026-11-15'),(9,'MAS-DRY-APF','BATCH-4','White King All-Purpose Flour','g',400.00,400.00,350.00,'2026-08-22'),(10,'MAS-DRY-APF','BATCH-1','sean1','g',30.00,30.00,65.00,'2026-08-29'),(11,'MAS-DRY-APF','BATCH-4','sean2','g',60.00,60.00,65.00,'2026-08-27'),(12,'MAS-DRY-BF','BATCH-1','SampleBrand Bread Flour','g',200.00,200.00,300.00,'2026-09-25'),(13,'MAS-DRY-SLT','BATCH-1','SampleBrand Salt','g',2.00,2.00,1.00,'2026-09-19'),(14,'MAS-DRY-SLT','BATCH-1','SampleBrand Salt 2','g',2.00,2.00,2.00,'2026-09-24'),(15,'MAS-DRY-WSR','BATCH-1','SampleBrand Sugar','g',20.00,20.00,30.00,'2026-10-01'),(16,'MAS-DRY-YST','BATCH-1','SampleBrand Yeast','g',5.00,5.00,20.00,'2026-09-23'),(17,'MAS-FRT-STR','BATCH-1','SampleBrand Strawberry','g',60.00,60.00,90.00,'2026-09-30'),(18,'MAS-TOP-CHC','BATCH-1','SampleBrand WhiteChocolate','g',100.00,100.00,80.00,'2026-09-29'),(19,'MAS-DAI-LBS','BATCH-1','SampleBrand Laminating Buttersheets','g',40.00,40.00,700.00,'2026-09-30'),(20,'MAS-DAI-FM','BATCH-1','SampleBrand Fresh Milk','mL',50.00,50.00,300.00,'2026-10-01'),(21,'MAS-DAI-BTR','BATCH-1','SampleBrand Butter','g',30.00,30.00,100.00,'2026-09-29'),(22,'MAS-DAI-PM','BATCH-1','SampleBrand Powdered MIlk','g',20.00,20.00,15.00,'2026-09-30'),(23,'MAS-DRY-SLT','BATCH-1','White King All-Purpose Flour','g',40.00,0.00,50.00,'2026-09-19'),(24,'MAS-DRY-SLT','BATCH-1','SampleBrand Salt 3','g',40.00,40.00,50.00,'2026-09-18'),(25,'MAS-DRY-WSR','BATCH-1','SugarWhite','g',1000.00,0.00,300.00,'2026-10-31'),(26,'MAS-DRY-SLT','BATCH-1','SaltBae','g',500.00,450.00,200.00,'2026-10-31'),(27,'MAS-DRY-BF','BATCH-3','SampleBrand Bread Flour','g',50.00,0.00,30.00,'2026-10-31'),(28,'MAS-DRY-WSR','BATCH-1','SugarWhiteMax','kg',30.00,0.00,500.00,'2026-10-31'),(29,'MAS-DRY-BF','BATCH-1','SampleBrand Bread Flour','g',10.00,0.00,20.00,'2026-10-31'),(30,'MAS-DRY-BF','BATCH-3','SampleBrand Bread Flour','g',200.00,170.00,400.00,'2026-10-31'),(31,'MAS-DRY-WSR','BATCH-3','SampleBrand Sugar','g',200.00,170.00,300.00,'2026-10-31'),(32,'MAS-DRY-BF','BATCH-1','oldbrand','g',400.00,400.00,300.00,'2025-06-21'),(33,'MAS-DAI-BTR','BATCH-1','ButterCoco','g',200.00,200.00,400.00,'2026-10-31'),(34,'MAS-DRY-APF','BATCH-1','expbrand','g',100.00,100.00,50.00,'2026-10-28'),(35,'MAS-DRY-SLT','BATCH-1','SaltNovember','g',500.00,485.00,20.00,'2026-11-05'),(36,'MAS-DRY-WSR','BATCH-1','SugarNovember','g',500.00,490.00,100.00,'2026-11-30'),(37,'MAS-DAI-BTR','BATCH-1','ButterNovember','g',500.00,490.00,100.00,'2026-11-30'),(38,'MAS-DRY-BF','BATCH-1','BFlourNovember','g',500.00,440.00,100.00,'2026-11-30'),(39,'MAS-DRY-SLT','BATCH-1','SampleBrand Salt','g',100.00,100.00,50.00,'2026-11-30'),(40,'MAS-DRY-BF',NULL,'White King All-Purpose Flour','g',100.00,50.00,100.00,'2026-12-31');
 /*!40000 ALTER TABLE `m111-ingredient_item` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -511,6 +545,125 @@ INSERT INTO `m13.3-cakefamily_variant` VALUES (1,7,'CLA-B62-CHL','2.5 Inches','6
 UNLOCK TABLES;
 
 --
+-- Table structure for table `m13.4-cakefamily_stock`
+--
+
+DROP TABLE IF EXISTS `m13.4-cakefamily_stock`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `m13.4-cakefamily_stock` (
+  `cfs-Id` int(11) NOT NULL AUTO_INCREMENT,
+  `cfv-Id` int(11) NOT NULL,
+  `kdr-Id` int(11) NOT NULL,
+  `cfs-Expiry` date NOT NULL,
+  `cfs-Qty` int(11) NOT NULL,
+  PRIMARY KEY (`cfs-Id`),
+  KEY `fk_cfv` (`cfv-Id`),
+  KEY `idx_cfs_kdr` (`kdr-Id`),
+  CONSTRAINT `fk_cfv` FOREIGN KEY (`cfv-Id`) REFERENCES `m13.3-cakefamily_variant` (`cfv-Id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `m13.4-cakefamily_stock`
+--
+
+LOCK TABLES `m13.4-cakefamily_stock` WRITE;
+/*!40000 ALTER TABLE `m13.4-cakefamily_stock` DISABLE KEYS */;
+/*!40000 ALTER TABLE `m13.4-cakefamily_stock` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `m13.5-custom_cake_family`
+--
+
+DROP TABLE IF EXISTS `m13.5-custom_cake_family`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `m13.5-custom_cake_family` (
+  `ccf-Id` int(11) NOT NULL AUTO_INCREMENT,
+  `ccf-Name` varchar(100) NOT NULL,
+  `rec-Id` varchar(15) NOT NULL,
+  `ccf-ShownIn` int(11) DEFAULT NULL,
+  PRIMARY KEY (`ccf-Id`),
+  KEY `fk_rec` (`rec-Id`),
+  KEY `fk_ccf_shownin` (`ccf-ShownIn`),
+  CONSTRAINT `fk_ccf_shownin` FOREIGN KEY (`ccf-ShownIn`) REFERENCES `m13.5-custom_cake_family` (`ccf-Id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_rec` FOREIGN KEY (`rec-Id`) REFERENCES `m22-recipe_master` (`rec-Id`)
+) ENGINE=InnoDB AUTO_INCREMENT=17 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `m13.5-custom_cake_family`
+--
+
+LOCK TABLES `m13.5-custom_cake_family` WRITE;
+/*!40000 ALTER TABLE `m13.5-custom_cake_family` DISABLE KEYS */;
+INSERT INTO `m13.5-custom_cake_family` VALUES (1,'1-Tier Base Mini Cake','CUS-1TR-MIN',NULL),(2,'1-Tier Base Round Cake','CUS-1TR-RD6',NULL),(3,'1-Tier Base 8d Round Cake','CUS-1TR-RD8',2),(4,'2-Tier Base Mini Cake','CUS-2TR-MIN',NULL),(5,'2-Tier Base Round Cake','CUS-2TR-RND',NULL),(6,'Chocolate Bento Cake','CUS-CHC-BNT',NULL),(7,'Red Velvet Bento Cake','CUS-RDV-BNT',NULL),(8,'Base Rectangle Cake','CUS-REC-CAK',NULL),(9,'Base Square Cake','CUS-SQR-CAK',NULL),(16,'2-Tier Base 6d Round Cake','CUS-2TR-RD6',5);
+/*!40000 ALTER TABLE `m13.5-custom_cake_family` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `m13.6-custom_cake_variant`
+--
+
+DROP TABLE IF EXISTS `m13.6-custom_cake_variant`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `m13.6-custom_cake_variant` (
+  `ccv-Id` int(11) NOT NULL AUTO_INCREMENT,
+  `ccf-Id` int(11) NOT NULL,
+  `recvar-Id` varchar(15) NOT NULL,
+  `ccv-variant` varchar(50) NOT NULL,
+  `ccv-Price` decimal(10,2) DEFAULT NULL,
+  PRIMARY KEY (`ccv-Id`),
+  KEY `fkccf` (`ccf-Id`),
+  KEY `fkrecvar` (`recvar-Id`),
+  CONSTRAINT `fkccf` FOREIGN KEY (`ccf-Id`) REFERENCES `m13.5-custom_cake_family` (`ccf-Id`),
+  CONSTRAINT `fkrecvar` FOREIGN KEY (`recvar-Id`) REFERENCES `m222-recipe_variant3` (`recvar-Id`)
+) ENGINE=InnoDB AUTO_INCREMENT=143 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `m13.6-custom_cake_variant`
+--
+
+LOCK TABLES `m13.6-custom_cake_variant` WRITE;
+/*!40000 ALTER TABLE `m13.6-custom_cake_variant` DISABLE KEYS */;
+INSERT INTO `m13.6-custom_cake_variant` VALUES (1,1,'MIN-3X3-BTR','3x3 Buttercream',250.00),(2,1,'MIN-3X3-FLF','3x3 Full Fondant',350.00),(3,1,'MIN-3X3-SMF','3x3 Semi Fondant',300.00),(4,1,'MIN-3X4-BTR','3x4 Buttercream',320.00),(5,1,'MIN-3X4-FLF','3x4 Full Fondant',450.00),(6,1,'MIN-3X4-SMF','3x4 Semi Fondant',380.00),(7,1,'MIN-4X3-BTR','4x3 Buttercream',350.00),(8,1,'MIN-4X3-FLF','4x3 Full Fondant',490.00),(9,1,'MIN-4X3-SMF','4x3 Semi Fondant',420.00),(10,1,'MIN-4X4-BTR','4x4 Buttercream',450.00),(11,1,'MIN-4X4-FLF','4x4 Full Fondant',630.00),(12,1,'MIN-4X4-SMF','4x4 Semi Fondant',540.00),(13,1,'MIN-4X5-BTR','4x5 Buttercream',550.00),(14,1,'MIN-4X5-FLF','4x5 Full Fondant',770.00),(15,1,'MIN-4X5-SMF','4x5 Semi Fondant',660.00),(16,2,'RD6-6X2-BTR','6x2 Buttercream',650.00),(17,2,'RD6-6X2-FLF','6x2 Full Fondant',910.00),(18,2,'RD6-6X2-SMF','6x2 Semi Fondant',780.00),(19,2,'RD6-6X3-BTR','6x3 Buttercream',850.00),(20,2,'RD6-6X3-FLF','6x3 Full Fondant',1190.00),(21,2,'RD6-6X3-SMF','6x3 Semi Fondant',1020.00),(22,2,'RD6-6X4-BTR','6x4 Buttercream',1050.00),(23,2,'RD6-6X4-FLF','6x4 Full Fondant',1470.00),(24,2,'RD6-6X4-SMF','6x4 Semi Fondant',1260.00),(25,2,'RD6-6X5-BTR','6x5 Buttercream',1250.00),(26,2,'RD6-6X5-FLF','6x5 Full Fondant',1750.00),(27,2,'RD6-6X5-SMF','6x5 Semi Fondant',1500.00),(28,2,'RD6-6X6-BTR','6x6 Buttercream',1450.00),(29,2,'RD6-6X6-FLF','6x6 Full Fondant',2030.00),(30,2,'RD6-6X6-SMF','6x6 Semi Fondant',1740.00),(31,2,'RD6-6X7-BTR','6x7 Buttercream',1650.00),(32,2,'RD6-6X7-FLF','6x7 Full Fondant',2310.00),(33,3,'RD6-6X7-SMF','6x7 Semi Fondant',1980.00),(34,3,'RD8-8X2-BTR','8x2 Buttercream',1200.00),(35,3,'RD8-8X2-FLF','8x2 Full Fondant',1680.00),(36,3,'RD8-8X2-SMF','8x2 Semi Fondant',1440.00),(37,3,'RD8-8X3-BTR','8x3 Buttercream',1550.00),(38,3,'RD8-8X3-FLF','8x3 Full Fondant',2170.00),(39,3,'RD8-8X3-SMF','8x3 Semi Fondant',1860.00),(40,3,'RD8-8X4-BTR','8x4 Buttercream',1900.00),(41,3,'RD8-8X4-FLF','8x4 Full Fondant',2660.00),(42,3,'RD8-8X4-SMF','8x4 Semi Fondant',2280.00),(43,3,'RD8-8X5-BTR','8x5 Buttercream',2250.00),(44,3,'RD8-8X5-FLF','8x5 Full Fondant',3150.00),(45,3,'RD8-8X5-SMF','8x5 Semi Fondant',2700.00),(46,3,'RD8-8X6-BTR','8x6 Buttercream',2600.00),(47,3,'RD8-8X6-FLF','8x6 Full Fondant',3640.00),(48,3,'RD8-8X6-SMF','8x6 Semi Fondant',3120.00),(49,3,'RD8-8X7-BTR','8x7 Buttercream',2950.00),(50,3,'RD8-8X7-FLF','8x7 Full Fondant',4130.00),(51,3,'RD8-8X7-SMF','8x7 Semi Fondant',3540.00),(52,4,'MIN-B33-ALL','3x3/4x3 All Fondant',840.00),(53,4,'MIN-B33-SMF','3x3/4x3 Semi Fondant',720.00),(54,4,'MIN-B44-ALL','3x4/4x4 All Fondant',1080.00),(55,4,'MIN-B44-SMF','3x4/4x4 Semi Fondant',920.00),(56,5,'R2T-644-ALL','6x4/8x4 All Fondant',4130.00),(57,5,'R2T-644-BTR','6x4/8x4 Buttercream',2950.00),(58,5,'R2T-646-ALL','6x4/8x5 All Fondant',4620.00),(59,5,'R2T-646-BTR','6x4/8x5 Buttercream',3300.00),(60,5,'R2T-654-ALL','6x5/8x4 All Fondant',4410.00),(61,5,'R2T-654-BTR','6x5/8x4 Buttercream',3150.00),(62,5,'R2T-655-ALL','6x5/8x5 All Fondant',4900.00),(63,5,'R2T-655-BTR','6x5/8x5 Buttercream',3500.00),(64,5,'R2T-665-ALL','6x6/8x5 All Fondant',5180.00),(65,5,'R2T-665-BTR','6x6/8x5 Buttercream',3700.00),(66,5,'R2T-666-ALL','6x6/8x6 All Fondant',5670.00),(67,5,'R2T-666-BTR','6x6/8x6 Buttercream',4050.00),(68,5,'R2T-676-ALL','6x7/8x6 All Fondant',5950.00),(69,5,'R2T-676-BTR','6x7/8x6 Buttercream',4250.00),(70,5,'R2T-677-ALL','6x7/8x7 All Fondant',6440.00),(71,5,'R2T-677-BTR','6x7/8x7 Buttercream',4600.00),(72,6,'BNT-C42-ALL','4x2 All Fondant',390.00),(73,6,'BNT-C42-I2D','4x2 Icing with 2D',280.00),(74,7,'BNT-R42-ALL','4x2 All Fondant',420.00),(75,7,'BNT-R42-I2D','4x2 Icing with 2D',300.00),(76,8,'REC-192-BTR','12x9x2.5 Buttercream',2800.00),(77,8,'REC-192-FLF','12x9x2.5 Full Fondant',3920.00),(78,8,'REC-192-SMF','12x9x2.5 Semi Fondant',3360.00),(79,8,'REC-962-BTR','9x6x2.5 Buttercream',1400.00),(80,8,'REC-962-FLF','9x6x2.5 Full Fondant',1960.00),(81,8,'REC-962-SMF','9x6x2.5 Semi Fondant',1680.00),(82,9,'SQR-662-BTR','6x6x2.5 Buttercream',950.00),(83,9,'SQR-662-FLF','6x6x2.5 Full Fondant',1330.00),(84,9,'SQR-662-SMF','6x6x2.5 Semi Fondant',1140.00),(85,9,'SQR-882-BTR','8x8x2.5 Buttercream',1750.00),(86,9,'SQR-882-FLF','8x8x2.5 Full Fondant',2450.00),(87,9,'SQR-882-SMF','8x8x2.5 Semi Fondant',2100.00),(128,16,'R26-433-ALL','4x3/6x3 All Fondant',1680.00),(129,16,'R26-433-BTR','4x3/6x3 Buttercream',1200.00),(130,16,'R26-434-ALL','4x3/6x4 All Fondant',1960.00),(131,16,'R26-434-BTR','4x3/6x4 Buttercream',1400.00),(132,16,'R26-444-ALL','4x4/6x4 All Fondant',2100.00),(133,16,'R26-444-BTR','4x4/6x4 Buttercream',1500.00),(134,16,'R26-445-ALL','4x4/6x5 All Fondant',2380.00),(135,16,'R26-445-BTR','4x4/6x5 Buttercream',1700.00),(136,16,'R26-455-ALL','4x5/6x5 All Fondant',2520.00),(137,16,'R26-455-BTR','4x5/6x5 Buttercream',1800.00),(138,16,'R26-456-ALL','4x5/6x6 All Fondant',2800.00),(139,16,'R26-456-BTR','4x5/6x6 Buttercream',2000.00);
+/*!40000 ALTER TABLE `m13.6-custom_cake_variant` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `m13.7-custom_cake_addition`
+--
+
+DROP TABLE IF EXISTS `m13.7-custom_cake_addition`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `m13.7-custom_cake_addition` (
+  `cca-Id` int(11) NOT NULL AUTO_INCREMENT,
+  `cca-Product-Id` varchar(100) NOT NULL,
+  `cca-ProductName` varchar(100) NOT NULL,
+  `cca-side` varchar(100) NOT NULL,
+  `cca-Color` varchar(100) NOT NULL,
+  `cca-Toppings` varchar(100) NOT NULL,
+  `cca-Message` varchar(255) NOT NULL,
+  `cca-Design` text DEFAULT NULL,
+  PRIMARY KEY (`cca-Id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `m13.7-custom_cake_addition`
+--
+
+LOCK TABLES `m13.7-custom_cake_addition` WRITE;
+/*!40000 ALTER TABLE `m13.7-custom_cake_addition` DISABLE KEYS */;
+/*!40000 ALTER TABLE `m13.7-custom_cake_addition` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `m14-kioskcart_master`
 --
 
@@ -523,6 +676,9 @@ CREATE TABLE `m14-kioskcart_master` (
   `kcm-OrderDate` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   `kcm-OrderAmountDue` double(10,2) NOT NULL,
   `kcm-OrderStatus` text NOT NULL,
+  `kcm-ClientName` varchar(100) DEFAULT NULL,
+  `kcm-ClientContact` varchar(20) DEFAULT NULL,
+  `kcm-ClientAddress` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`kcm-OrderId`)
 ) ENGINE=InnoDB AUTO_INCREMENT=8 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -533,7 +689,7 @@ CREATE TABLE `m14-kioskcart_master` (
 
 LOCK TABLES `m14-kioskcart_master` WRITE;
 /*!40000 ALTER TABLE `m14-kioskcart_master` DISABLE KEYS */;
-INSERT INTO `m14-kioskcart_master` VALUES (1,1,'2026-11-24 03:49:55',930.00,'Paid'),(2,2,'2026-11-24 03:56:10',1300.00,'Payment Pending'),(3,3,'2026-11-24 04:01:15',930.00,'Payment Pending'),(4,4,'2026-11-24 04:04:53',465.00,'Payment Pending'),(5,5,'2026-11-24 06:01:51',930.00,'Payment Pending'),(6,6,'2026-11-24 06:15:02',1395.00,'Payment Pending'),(7,1,'2026-12-05 08:25:28',465.00,'Payment Pending');
+INSERT INTO `m14-kioskcart_master` VALUES (1,1,'2026-11-24 03:49:55',930.00,'Paid',NULL,NULL,NULL),(2,2,'2026-11-24 03:56:10',1300.00,'Payment Pending',NULL,NULL,NULL),(3,3,'2026-11-24 04:01:15',930.00,'Payment Pending',NULL,NULL,NULL),(4,4,'2026-11-24 04:04:53',465.00,'Payment Pending',NULL,NULL,NULL),(5,5,'2026-11-24 06:01:51',930.00,'Payment Pending',NULL,NULL,NULL),(6,6,'2026-11-24 06:15:02',1395.00,'Payment Pending',NULL,NULL,NULL),(7,1,'2026-12-05 08:25:28',465.00,'Payment Pending',NULL,NULL,NULL);
 /*!40000 ALTER TABLE `m14-kioskcart_master` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -552,10 +708,13 @@ CREATE TABLE `m14.2-kioskcart_item` (
   `kci-Quantity` int(50) NOT NULL,
   `kci-UnitPrice` double(10,2) NOT NULL,
   `kci-LineTotal` double(10,2) NOT NULL,
+  `kci-ClientName` varchar(100) DEFAULT NULL,
+  `kci-ClientContact` varchar(20) DEFAULT NULL,
+  `kci-ClientAddress` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`kci-ItemId`),
   KEY `fkc_kcm-OrderId` (`kcm-OrderId`),
   CONSTRAINT `fkc_kcm-OrderId` FOREIGN KEY (`kcm-OrderId`) REFERENCES `m14-kioskcart_master` (`kcm-OrderId`)
-) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -564,7 +723,7 @@ CREATE TABLE `m14.2-kioskcart_item` (
 
 LOCK TABLES `m14.2-kioskcart_item` WRITE;
 /*!40000 ALTER TABLE `m14.2-kioskcart_item` DISABLE KEYS */;
-INSERT INTO `m14.2-kioskcart_item` VALUES (1,1,'CLA-B62-CHL','Chilled Blueberry Cheesecake - 6x2.5',1,465.00,465.00),(2,1,'CLA-B62-CHL','Chilled Blueberry Cheesecake - 6x2.5',1,465.00,465.00),(3,2,'PRE-R62-VEL','Red Velvet Cake - 6x2',1,650.00,650.00),(4,2,'PRE-R62-VEL','Red Velvet Cake - 6x2',1,650.00,650.00),(5,3,'CLA-B62-CHL','Chilled Blueberry Cheesecake - 6x2.5',2,465.00,930.00),(6,4,'CLA-B62-CHL','Chilled Blueberry Cheesecake - 6x2.5',1,465.00,465.00),(7,5,'CLA-B62-CHL','Chilled Blueberry Cheesecake - 6x2.5',2,465.00,930.00),(8,6,'CLA-B62-CHL','Chilled Blueberry Cheesecake - 6x2.5',3,465.00,1395.00),(9,7,'CLA-B62-CHL','Chilled Blueberry Cheesecake - 6x2.5',1,465.00,465.00);
+INSERT INTO `m14.2-kioskcart_item` VALUES (1,1,'CLA-B62-CHL','Chilled Blueberry Cheesecake - 6x2.5',1,465.00,465.00,'Mateo Gabriel Santos','912121212','Barangay Poblacion, Makati City,'),(2,1,'CLA-B62-CHL','Chilled Blueberry Cheesecake - 6x2.5',1,465.00,465.00,'Mateo Gabriel Santos','912121212','Barangay Poblacion, Makati City,'),(3,2,'PRE-R62-VEL','Red Velvet Cake - 6x2',1,650.00,650.00,'Clarissa Mae Reyes','912121212','Sampaguita Avenue, Barangay Lahug'),(4,2,'PRE-R62-VEL','Red Velvet Cake - 6x2',1,650.00,650.00,'Clarissa Mae Reyes','912121212','Sampaguita Avenue, Barangay Lahug'),(5,3,'CLA-B62-CHL','Chilled Blueberry Cheesecake - 6x2.5',2,465.00,930.00,'Rafael Antonio Villanueva','912121212','Barangay Bucana, Davao City,');
 /*!40000 ALTER TABLE `m14.2-kioskcart_item` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -586,8 +745,14 @@ CREATE TABLE `m14.3-kiosktransaction_master` (
   `ktm-PaymentMode` text NOT NULL,
   `ktm-ReferenceNo` varchar(250) NOT NULL,
   `ktm-Status` text NOT NULL,
+  `szm-zreportId` int(11) DEFAULT NULL,
+  `ua-userID` int(11) DEFAULT NULL,
   PRIMARY KEY (`ktm-TransactionId`),
   KEY `fkt_kcm-OrderId` (`kcm-OrderId`),
+  KEY `idx_ktm_shift` (`szm-zreportId`),
+  KEY `idx_ktm_user` (`ua-userID`),
+  CONSTRAINT `fk_ktm_shift` FOREIGN KEY (`szm-zreportId`) REFERENCES `m17.2-shift_zmaster` (`szm-zreportId`),
+  CONSTRAINT `fk_ktm_user` FOREIGN KEY (`ua-userID`) REFERENCES `m15-user_account` (`ua-userID`),
   CONSTRAINT `fkt_kcm-OrderId` FOREIGN KEY (`kcm-OrderId`) REFERENCES `m14-kioskcart_master` (`kcm-OrderId`)
 ) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -598,8 +763,107 @@ CREATE TABLE `m14.3-kiosktransaction_master` (
 
 LOCK TABLES `m14.3-kiosktransaction_master` WRITE;
 /*!40000 ALTER TABLE `m14.3-kiosktransaction_master` DISABLE KEYS */;
-INSERT INTO `m14.3-kiosktransaction_master` VALUES (1,1,'KS-20261208-001','2026-12-08 15:53:02',930.00,930.00,0.00,'Cash','','Completed');
+INSERT INTO `m14.3-kiosktransaction_master` VALUES (1,1,'KS-20261208-001','2026-12-08 15:53:02',930.00,930.00,0.00,'Cash','','Completed',NULL,NULL);
 /*!40000 ALTER TABLE `m14.3-kiosktransaction_master` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `m14.4-kioskorder_master`
+--
+
+DROP TABLE IF EXISTS `m14.4-kioskorder_master`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `m14.4-kioskorder_master` (
+  `kom-OrderId` int(11) NOT NULL AUTO_INCREMENT,
+  `ktm-TransactionId` int(11) NOT NULL,
+  `kom-Status` text NOT NULL,
+  `kom-CompletedAt` datetime DEFAULT NULL,
+  `ua-userID` int(11) DEFAULT NULL,
+  PRIMARY KEY (`kom-OrderId`),
+  KEY `fk_trId` (`ktm-TransactionId`),
+  CONSTRAINT `fk_trId` FOREIGN KEY (`ktm-TransactionId`) REFERENCES `m14.3-kiosktransaction_master` (`ktm-TransactionId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `m14.4-kioskorder_master`
+--
+
+LOCK TABLES `m14.4-kioskorder_master` WRITE;
+/*!40000 ALTER TABLE `m14.4-kioskorder_master` DISABLE KEYS */;
+/*!40000 ALTER TABLE `m14.4-kioskorder_master` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `m14.5-kioskvoid_master`
+--
+
+DROP TABLE IF EXISTS `m14.5-kioskvoid_master`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `m14.5-kioskvoid_master` (
+  `kvm-Id` int(11) NOT NULL AUTO_INCREMENT,
+  `ktm-TransactionId` int(11) DEFAULT NULL,
+  `kcm-OrderId` int(11) DEFAULT NULL,
+  `kvm-Transactiondate` datetime NOT NULL DEFAULT current_timestamp(),
+  `kvm-UnitPrice` decimal(10,2) NOT NULL,
+  `kvm-LineTotal` decimal(10,2) NOT NULL,
+  `kvm-Quantity` int(10) NOT NULL,
+  `kvm-ProductId` varchar(100) NOT NULL,
+  `kvm-ProductName` varchar(100) NOT NULL,
+  `kvm-VoidType` text NOT NULL,
+  `kvm-Reason` varchar(255) NOT NULL,
+  `kci-ItemId` int(11) DEFAULT NULL,
+  `kcc-Id` int(11) DEFAULT NULL,
+  `ua-userID` int(11) DEFAULT NULL,
+  PRIMARY KEY (`kvm-Id`),
+  KEY `fkktm` (`ktm-TransactionId`),
+  KEY `idx_kvm_order` (`kcm-OrderId`),
+  KEY `idx_kvm_date` (`kvm-Transactiondate`),
+  CONSTRAINT `fk_kvm_order` FOREIGN KEY (`kcm-OrderId`) REFERENCES `m14-kioskcart_master` (`kcm-OrderId`),
+  CONSTRAINT `fkktm` FOREIGN KEY (`ktm-TransactionId`) REFERENCES `m14.3-kiosktransaction_master` (`ktm-TransactionId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `m14.5-kioskvoid_master`
+--
+
+LOCK TABLES `m14.5-kioskvoid_master` WRITE;
+/*!40000 ALTER TABLE `m14.5-kioskvoid_master` DISABLE KEYS */;
+/*!40000 ALTER TABLE `m14.5-kioskvoid_master` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
+-- Table structure for table `m14.6-kcustom_cart_item`
+--
+
+DROP TABLE IF EXISTS `m14.6-kcustom_cart_item`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `m14.6-kcustom_cart_item` (
+  `kcc-Id` int(11) NOT NULL AUTO_INCREMENT,
+  `kcm-OrderId` int(11) NOT NULL,
+  `cca-Id` int(11) NOT NULL,
+  `kcc-Qty` int(10) NOT NULL,
+  `kcc-UnitPrice` decimal(10,2) NOT NULL,
+  `kcc-LineTotal` decimal(10,2) NOT NULL,
+  PRIMARY KEY (`kcc-Id`),
+  KEY `fkkcm` (`kcm-OrderId`),
+  KEY `fkcca` (`cca-Id`),
+  CONSTRAINT `fkcca` FOREIGN KEY (`cca-Id`) REFERENCES `m13.7-custom_cake_addition` (`cca-Id`),
+  CONSTRAINT `fkkcm` FOREIGN KEY (`kcm-OrderId`) REFERENCES `m14-kioskcart_master` (`kcm-OrderId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `m14.6-kcustom_cart_item`
+--
+
+LOCK TABLES `m14.6-kcustom_cart_item` WRITE;
+/*!40000 ALTER TABLE `m14.6-kcustom_cart_item` DISABLE KEYS */;
+/*!40000 ALTER TABLE `m14.6-kcustom_cart_item` ENABLE KEYS */;
 UNLOCK TABLES;
 
 --
@@ -701,6 +965,47 @@ LOCK TABLES `m17-day_zmaster` WRITE;
 UNLOCK TABLES;
 
 --
+-- Table structure for table `m17.2-shift_zmaster`
+--
+
+DROP TABLE IF EXISTS `m17.2-shift_zmaster`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `m17.2-shift_zmaster` (
+  `szm-zreportId` int(11) NOT NULL AUTO_INCREMENT,
+  `ua-userID` int(11) DEFAULT NULL,
+  `ktm-TransactionId` int(11) DEFAULT NULL,
+  `szm-BusinessDate` date NOT NULL,
+  `szm-CashOpening` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `szm-CashExpected` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `szm-CashCounted` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `szm-CashVariance` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `szm-OpenedTime` timestamp NOT NULL DEFAULT current_timestamp(),
+  `szm-ClosedTime` timestamp NULL DEFAULT NULL,
+  `szm-PrevGrandTotal` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `szm-DayNetSales` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `szm-NewGrandTotal` decimal(12,2) NOT NULL DEFAULT 0.00,
+  `szm-GeneratedDate` timestamp NULL DEFAULT NULL,
+  `szm-Status` varchar(15) NOT NULL DEFAULT 'Open',
+  PRIMARY KEY (`szm-zreportId`),
+  KEY `fkti` (`ktm-TransactionId`),
+  KEY `idx_szm_business_date` (`szm-BusinessDate`),
+  KEY `idx_szm_user` (`ua-userID`),
+  CONSTRAINT `fk_szm_user` FOREIGN KEY (`ua-userID`) REFERENCES `m15-user_account` (`ua-userID`),
+  CONSTRAINT `fkti` FOREIGN KEY (`ktm-TransactionId`) REFERENCES `m14.3-kiosktransaction_master` (`ktm-TransactionId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `m17.2-shift_zmaster`
+--
+
+LOCK TABLES `m17.2-shift_zmaster` WRITE;
+/*!40000 ALTER TABLE `m17.2-shift_zmaster` DISABLE KEYS */;
+/*!40000 ALTER TABLE `m17.2-shift_zmaster` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `m18-branch_master`
 --
 
@@ -753,6 +1058,36 @@ INSERT INTO `m18.2-branch_system` VALUES (1,'HG-ANNX','Inventory'),(2,NULL,'Sale
 UNLOCK TABLES;
 
 --
+-- Table structure for table `m19-kdispatch_record`
+--
+
+DROP TABLE IF EXISTS `m19-kdispatch_record`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8 */;
+CREATE TABLE `m19-kdispatch_record` (
+  `kdr-Id` int(11) NOT NULL AUTO_INCREMENT,
+  `dl-Id` int(11) NOT NULL,
+  `kdr-Timestamp` timestamp NOT NULL DEFAULT current_timestamp(),
+  `kdr-ReceivedQty` int(10) NOT NULL,
+  `kdr-Expiry` date NOT NULL,
+  `kdr-Status` varchar(20) NOT NULL,
+  `ua-userID` int(11) DEFAULT NULL,
+  PRIMARY KEY (`kdr-Id`),
+  KEY `fk_dl` (`dl-Id`),
+  CONSTRAINT `fk_dl` FOREIGN KEY (`dl-Id`) REFERENCES `m8-dispatch_log` (`dl-Id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='2';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Dumping data for table `m19-kdispatch_record`
+--
+
+LOCK TABLES `m19-kdispatch_record` WRITE;
+/*!40000 ALTER TABLE `m19-kdispatch_record` DISABLE KEYS */;
+/*!40000 ALTER TABLE `m19-kdispatch_record` ENABLE KEYS */;
+UNLOCK TABLES;
+
+--
 -- Table structure for table `m2-recipe_category`
 --
 
@@ -800,7 +1135,7 @@ CREATE TABLE `m22-recipe_master` (
 
 LOCK TABLES `m22-recipe_master` WRITE;
 /*!40000 ALTER TABLE `m22-recipe_master` DISABLE KEYS */;
-INSERT INTO `m22-recipe_master` VALUES ('CHI-ALC-CHE','CAT-SCK','Alcapone Cheesecake',NULL),('CHI-BCC-CHE','CAT-SCK','Banana Choco Chip Cheesecake',NULL),('CHI-BLU-CHE','CAT-SCK','Blueberry Cheesecake',NULL),('CHI-MWC-CHE','CAT-SCK','Matcha White Choco Cheesecake',NULL),('CHI-ORO-CHE','CAT-SCK','Oreo Cheesecake',NULL),('CHI-SMO-CHE','CAT-SCK','S\'mores Cheesecake',NULL),('CHI-UBE-CHE','CAT-SCK','Ube Macapuno Cheesecake',NULL),('CLA-BBL-CHE','CAT-SCK','Baked Blueberry Cheesecake',NULL),('CLA-BST-CHE','CAT-SCK','Baked Strawberry Cheesecake',NULL),('CLA-CHL-BLU','CAT-SCK','Chilled Blueberry Cheesecake',NULL),('CLA-CHL-MAN','CAT-SCK','Chilled Mango Cheesecake',NULL),('CLA-CHL-STR','CAT-SCK','Chilled Strawberry Cheesecake',NULL),('CLA-MAN-CAR','CAT-SCK','Mango Caramel Chiffon Cake',NULL),('CLA-UBE-CAR','CAT-SCK','Ube Caramel Chiffon Cake',NULL),('CLA-YEM-CAR','CAT-SCK','Yema Caramel Chiffon Cake',NULL),('CON-CAK-POP','CAT-CON','Base Cake Pop',NULL),('CON-CAK-SCL','CAT-CON','Base Cakesicle',NULL),('CON-CPP-TWR','CAT-CON','Cake Pop Tower',NULL),('CON-CSC-TWR','CAT-CON','Cakesicle Tower',NULL),('CON-THE-DRC','CAT-CON','Base Theme Dessert Cup',NULL),('CUP-CAK-BOU','CAT-CUP','Cupcake Bouquet',NULL),('CUP-CAK-CUS','CAT-CUP','Base Cupcake',NULL),('CUS-1TR-MIN','CAT-CCK','1-Tier Base Mini Cake',NULL),('CUS-1TR-RD6','CAT-CCK','1-Tier Base 6d Round Cake',NULL),('CUS-1TR-RD8','CAT-CCK','1-Tier Base 8d Round Cake',NULL),('CUS-2TR-MIN','CAT-CCK','2-Tier Base Mini Cake',NULL),('CUS-2TR-RND','CAT-CCK','2-Tier Base 8d Round Cake',NULL),('CUS-CHC-BNT','CAT-CCK','Chocolate Bento Cake',NULL),('CUS-RDV-BNT','CAT-CCK','Red Velvet Bento Cake',NULL),('CUS-REC-CAK','CAT-CCK','Base Rectangle Cake',NULL),('CUS-SQR-CAK','CAT-CCK','Base Square Cake',NULL),('DON-MIN-TWR','CAT-DNT','Base Donut Tower',NULL),('DON-PER-WFD','CAT-DNT','Personalized Base Donut',NULL),('MAC-DCH-PST','CAT-MAC','Dark Chocolate Pistachio',NULL),('MAC-LEM-WCH','CAT-MAC','Lemon White Chocolate',NULL),('MAC-MAN-GCH','CAT-MAC','Mango Ganache',NULL),('MAC-SLC-MOC','CAT-MAC','Salted Caramel Mocha',NULL),('MAC-STR-CRE','CAT-MAC','Strawberry Cream',NULL),('MAC-UBE-GCH','CAT-MAC','Ube Ganache',NULL),('MAC-WCH-PST','CAT-MAC','White Chocolate Pistachio',NULL),('PRE-CAR-CIN','CAT-SCK','Carrot Cinnamon Cake',NULL),('PRE-CHC-RUM','CAT-SCK','Chocolate Rum Cake',NULL),('PRE-DRU-MOI','CAT-SCK','Drunken Moist Chocolate Cake',NULL),('PRE-RED-VEL','CAT-SCK','Red Velvet Cake',NULL),('PRE-TIR-CRE','CAT-SCK','Tiramisu Cream Cake',NULL),('PRE-UBE-MAC','CAT-SCK','Ube Macapuno Cake',NULL),('VIE-DBL-ALM','CAT-VIE','Double Baked Almond Croissant',NULL),('VIE-DBL-PPC','CAT-VIE','Double Pain Au Chocolat Croissant',NULL),('VIE-HAC-CRO','CAT-VIE','Ham and Cheese Croissant',NULL),('VIE-LEC-DAN','CAT-VIE','Leche Flan Danish',NULL),('VIE-PBU-CRO','CAT-VIE','Plain Butter Croissant',NULL),('VIE-PPC-CRO','CAT-VIE','Plain Pain Au Chocolat Croissant',NULL),('VIE-STR-CRO','CAT-VIE','Strawberry Croissant',NULL);
+INSERT INTO `m22-recipe_master` VALUES ('CHI-ALC-CHE','CAT-SCK','Alcapone Cheesecake',NULL),('CHI-BCC-CHE','CAT-SCK','Banana Choco Chip Cheesecake',NULL),('CHI-BLU-CHE','CAT-SCK','Blueberry Cheesecake',NULL),('CHI-MWC-CHE','CAT-SCK','Matcha White Choco Cheesecake',NULL),('CHI-ORO-CHE','CAT-SCK','Oreo Cheesecake',NULL),('CHI-SMO-CHE','CAT-SCK','S\'mores Cheesecake',NULL),('CHI-UBE-CHE','CAT-SCK','Ube Macapuno Cheesecake',NULL),('CLA-BBL-CHE','CAT-SCK','Baked Blueberry Cheesecake',NULL),('CLA-BST-CHE','CAT-SCK','Baked Strawberry Cheesecake',NULL),('CLA-CHL-BLU','CAT-SCK','Chilled Blueberry Cheesecake',NULL),('CLA-CHL-MAN','CAT-SCK','Chilled Mango Cheesecake',NULL),('CLA-CHL-STR','CAT-SCK','Chilled Strawberry Cheesecake',NULL),('CLA-MAN-CAR','CAT-SCK','Mango Caramel Chiffon Cake',NULL),('CLA-UBE-CAR','CAT-SCK','Ube Caramel Chiffon Cake',NULL),('CLA-YEM-CAR','CAT-SCK','Yema Caramel Chiffon Cake',NULL),('CON-CAK-POP','CAT-CON','Base Cake Pop',NULL),('CON-CAK-SCL','CAT-CON','Base Cakesicle',NULL),('CON-CPP-TWR','CAT-CON','Cake Pop Tower',NULL),('CON-CSC-TWR','CAT-CON','Cakesicle Tower',NULL),('CON-THE-DRC','CAT-CON','Base Theme Dessert Cup',NULL),('CUP-CAK-BOU','CAT-CUP','Cupcake Bouquet',NULL),('CUP-CAK-CUS','CAT-CUP','Base Cupcake',NULL),('CUS-1TR-MIN','CAT-CCK','1-Tier Base Mini Cake',NULL),('CUS-1TR-RD6','CAT-CCK','1-Tier Base 6d Round Cake',NULL),('CUS-1TR-RD8','CAT-CCK','1-Tier Base 8d Round Cake',NULL),('CUS-2TR-MIN','CAT-CCK','2-Tier Base Mini Cake',NULL),('CUS-2TR-RD6','CAT-CCK','2-Tier Base 6d Round Cake',NULL),('CUS-2TR-RND','CAT-CCK','2-Tier Base 8d Round Cake',NULL),('CUS-CHC-BNT','CAT-CCK','Chocolate Bento Cake',NULL),('CUS-RDV-BNT','CAT-CCK','Red Velvet Bento Cake',NULL),('CUS-REC-CAK','CAT-CCK','Base Rectangle Cake',NULL),('CUS-SQR-CAK','CAT-CCK','Base Square Cake',NULL),('DON-MIN-TWR','CAT-DNT','Base Donut Tower',NULL),('DON-PER-WFD','CAT-DNT','Personalized Base Donut',NULL),('MAC-DCH-PST','CAT-MAC','Dark Chocolate Pistachio',NULL),('MAC-LEM-WCH','CAT-MAC','Lemon White Chocolate',NULL),('MAC-MAN-GCH','CAT-MAC','Mango Ganache',NULL),('MAC-SLC-MOC','CAT-MAC','Salted Caramel Mocha',NULL),('MAC-STR-CRE','CAT-MAC','Strawberry Cream',NULL),('MAC-UBE-GCH','CAT-MAC','Ube Ganache',NULL),('MAC-WCH-PST','CAT-MAC','White Chocolate Pistachio',NULL),('PRE-CAR-CIN','CAT-SCK','Carrot Cinnamon Cake',NULL),('PRE-CHC-RUM','CAT-SCK','Chocolate Rum Cake',NULL),('PRE-DRU-MOI','CAT-SCK','Drunken Moist Chocolate Cake',NULL),('PRE-RED-VEL','CAT-SCK','Red Velvet Cake',NULL),('PRE-TIR-CRE','CAT-SCK','Tiramisu Cream Cake',NULL),('PRE-UBE-MAC','CAT-SCK','Ube Macapuno Cake',NULL),('VIE-DBL-ALM','CAT-VIE','Double Baked Almond Croissant',NULL),('VIE-DBL-PPC','CAT-VIE','Double Pain Au Chocolat Croissant',NULL),('VIE-HAC-CRO','CAT-VIE','Ham and Cheese Croissant',NULL),('VIE-LEC-DAN','CAT-VIE','Leche Flan Danish',NULL),('VIE-PBU-CRO','CAT-VIE','Plain Butter Croissant',NULL),('VIE-PPC-CRO','CAT-VIE','Plain Pain Au Chocolat Croissant',NULL),('VIE-STR-CRO','CAT-VIE','Strawberry Croissant',NULL);
 /*!40000 ALTER TABLE `m22-recipe_master` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -888,7 +1223,7 @@ CREATE TABLE `m222-recipe_variant3` (
 
 LOCK TABLES `m222-recipe_variant3` WRITE;
 /*!40000 ALTER TABLE `m222-recipe_variant3` DISABLE KEYS */;
-INSERT INTO `m222-recipe_variant3` VALUES ('BNT-C42-ALL','CUS-CHC-BNT','4x2 All Fondant',1,NULL),('BNT-C42-I2D','CUS-CHC-BNT','4x2 Icing with 2D',1,NULL),('BNT-R42-ALL','CUS-RDV-BNT','4x2 All Fondant',1,0.0000),('BNT-R42-I2D','CUS-RDV-BNT','4x2 Icing with 2D',1,NULL),('CHI-6IN-ALC','CHI-ALC-CHE','6\" (Inches)',1,NULL),('CHI-6IN-BCC','CHI-BCC-CHE','6\" (Inches)',1,NULL),('CHI-6IN-BLU','CHI-BLU-CHE','6\" (Inches)',1,NULL),('CHI-6IN-MWC','CHI-MWC-CHE','6\" (Inches)',1,NULL),('CHI-6IN-ORO','CHI-ORO-CHE','6\" (Inches)',1,NULL),('CHI-6IN-SMO','CHI-SMO-CHE','6\" (Inches)',1,NULL),('CHI-6IN-UBE','CHI-UBE-CHE','6\" (Inches)',1,NULL),('CHI-8IN-ALC','CHI-ALC-CHE','8\" (Inches)',1,NULL),('CHI-8IN-BCC','CHI-BCC-CHE','8\" (Inches)',1,NULL),('CHI-8IN-BLU','CHI-BLU-CHE','8\" (Inches)',1,NULL),('CHI-8IN-MWC','CHI-MWC-CHE','8\" (Inches)',1,NULL),('CHI-8IN-ORO','CHI-ORO-CHE','8\" (Inches)',1,NULL),('CHI-8IN-SMO','CHI-SMO-CHE','8\" (Inches)',1,NULL),('CHI-8IN-UBE','CHI-UBE-CHE','8\" (Inches)',1,NULL),('CLA-B62-BKD','CLA-BBL-CHE','6x2.5',1,NULL),('CLA-B62-CHL','CLA-CHL-BLU','6x2.5',1,NULL),('CLA-B82-BKD','CLA-BBL-CHE','8x2.5',1,NULL),('CLA-M62-CHL','CLA-CHL-MAN','6x2.5',1,NULL),('CLA-M62-CML','CLA-MAN-CAR','6x2',1,NULL),('CLA-M63-CML','CLA-MAN-CAR','6x3',1,NULL),('CLA-M64-CML','CLA-MAN-CAR','6x4',1,NULL),('CLA-M82-CML','CLA-MAN-CAR','8x2',1,NULL),('CLA-S62-BKD','CLA-BST-CHE','6x2.5',1,NULL),('CLA-S62-CHL','CLA-CHL-STR','6x2.5',1,NULL),('CLA-S82-BKD','CLA-BST-CHE','8x2.5',1,NULL),('CLA-U62-CML','CLA-UBE-CAR','6x2',1,NULL),('CLA-U63-CML','CLA-UBE-CAR','6x3',1,NULL),('CLA-U64-CML','CLA-UBE-CAR','6x4',1,NULL),('CLA-U82-CML','CLA-UBE-CAR','8x2',1,NULL),('CLA-Y62-CML','CLA-YEM-CAR','6x2',1,0.0000),('CLA-Y63-CML','CLA-YEM-CAR','6x3',1,NULL),('CLA-Y64-CML','CLA-YEM-CAR','6x4',1,NULL),('CLA-Y82-CML','CLA-YEM-CAR','8x2',1,NULL),('MIN-3X3-BTR','CUS-1TR-MIN','3x3 Buttercream',1,NULL),('MIN-3X3-FLF','CUS-1TR-MIN','3x3 Full Fondant',1,NULL),('MIN-3X3-SMF','CUS-1TR-MIN','3x3 Semi Fondant',1,NULL),('MIN-3X4-BTR','CUS-1TR-MIN','3x4 Buttercream',1,NULL),('MIN-3X4-FLF','CUS-1TR-MIN','3x4 Full Fondant',1,NULL),('MIN-3X4-SMF','CUS-1TR-MIN','3x4 Semi Fondant',1,NULL),('MIN-4X3-BTR','CUS-1TR-MIN','4x3 Buttercream',1,NULL),('MIN-4X3-FLF','CUS-1TR-MIN','4x3 Full Fondant',1,NULL),('MIN-4X3-SMF','CUS-1TR-MIN','4x3 Semi Fondant',1,NULL),('MIN-4X4-BTR','CUS-1TR-MIN','4x4 Buttercream',1,NULL),('MIN-4X4-FLF','CUS-1TR-MIN','4x4 Full Fondant',1,NULL),('MIN-4X4-SMF','CUS-1TR-MIN','4x4 Semi Fondant',1,NULL),('MIN-4X5-BTR','CUS-1TR-MIN','4x5 Buttercream',1,NULL),('MIN-4X5-FLF','CUS-1TR-MIN','4x5 Full Fondant',1,NULL),('MIN-4X5-SMF','CUS-1TR-MIN','4x5 Semi Fondant',1,NULL),('MIN-B33-ALL','CUS-2TR-MIN','3x3/4x3 All Fondant',1,NULL),('MIN-B33-SMF','CUS-2TR-MIN','3x3/4x3 Semi Fondant',1,NULL),('MIN-B44-ALL','CUS-2TR-MIN','3x4/4x4 All Fondant',1,NULL),('MIN-B44-SMF','CUS-2TR-MIN','3x4/4x4 Semi Fondant',1,NULL),('OVR-VIE-DAN','VIE-LEC-DAN','Standard',1,NULL),('OVR-VIE-DLM','VIE-DBL-ALM','Standard',1,11.1500),('OVR-VIE-DPC','VIE-DBL-PPC','Standard',1,NULL),('OVR-VIE-HAC','VIE-HAC-CRO','Standard',1,NULL),('OVR-VIE-PBU','VIE-PBU-CRO','Standard',1,NULL),('OVR-VIE-PPC','VIE-PPC-CRO','Standard',1,NULL),('OVR-VIE-STR','VIE-STR-CRO','Standard',1,NULL),('PRE-C62-CIN','PRE-CAR-CIN','6x2',1,0.0000),('PRE-C63-CIN','PRE-CAR-CIN','6x3',1,NULL),('PRE-C64-CIN','PRE-CAR-CIN','6x4',1,NULL),('PRE-C82-CIN','PRE-CAR-CIN','8x2',1,NULL),('PRE-D62-MCH','PRE-DRU-MOI','6x2',1,NULL),('PRE-D63-MCH','PRE-DRU-MOI','6x3',1,NULL),('PRE-D64-MCH','PRE-DRU-MOI','6x4',1,NULL),('PRE-D82-MCH','PRE-DRU-MOI','8x2',1,NULL),('PRE-R62-RMC','PRE-CHC-RUM','6x2',1,NULL),('PRE-R62-VEL','PRE-RED-VEL','6x2',1,NULL),('PRE-R63-RMC','PRE-CHC-RUM','6x3',1,NULL),('PRE-R63-VEL','PRE-RED-VEL','6x3',1,NULL),('PRE-R64-RMC','PRE-CHC-RUM','6x4',1,NULL),('PRE-R64-VEL','PRE-RED-VEL','6x4',1,NULL),('PRE-R82-RMC','PRE-CHC-RUM','8x2',1,NULL),('PRE-R82-VEL','PRE-RED-VEL','8x2',1,NULL),('PRE-T62-CCC','PRE-TIR-CRE','6x2',1,NULL),('PRE-T63-CCC','PRE-TIR-CRE','6x3',1,NULL),('PRE-T64-CCC','PRE-TIR-CRE','6x4',1,NULL),('PRE-T82-CCC','PRE-TIR-CRE','8x2',1,NULL),('PRE-U62-MCP','PRE-UBE-MAC','6x2',1,NULL),('PRE-U63-MCP','PRE-UBE-MAC','6x3',1,NULL),('PRE-U64-MCP','PRE-UBE-MAC','6x4',1,NULL),('PRE-U82-MCP','PRE-UBE-MAC','8x2',1,NULL),('R2T-644-ALL','CUS-2TR-RND','6x4/8x4 All Fondant',1,NULL),('R2T-644-BTR','CUS-2TR-RND','6x4/8x4 Buttercream',1,NULL),('R2T-646-ALL','CUS-2TR-RND','6x4/8x5 All Fondant',1,NULL),('R2T-646-BTR','CUS-2TR-RND','6x4/8x5 Buttercream',1,NULL),('R2T-654-ALL','CUS-2TR-RND','6x5/8x4 All Fondant',1,NULL),('R2T-654-BTR','CUS-2TR-RND','6x5/8x4 Buttercream',1,NULL),('R2T-655-ALL','CUS-2TR-RND','6x5/8x5 All Fondant',1,NULL),('R2T-655-BTR','CUS-2TR-RND','6x5/8x5 Buttercream',1,NULL),('R2T-665-ALL','CUS-2TR-RND','6x6/8x5 All Fondant',1,NULL),('R2T-665-BTR','CUS-2TR-RND','6x6/8x5 Buttercream',1,NULL),('R2T-666-ALL','CUS-2TR-RND','6x6/8x6 All Fondant',1,NULL),('R2T-666-BTR','CUS-2TR-RND','6x6/8x6 Buttercream',1,NULL),('R2T-676-ALL','CUS-2TR-RND','6x7/8x6 All Fondant',1,NULL),('R2T-676-BTR','CUS-2TR-RND','6x7/8x6 Buttercream',1,NULL),('R2T-677-ALL','CUS-2TR-RND','6x7/8x7 All Fondant',1,NULL),('R2T-677-BTR','CUS-2TR-RND','6x7/8x7 Buttercream',1,NULL),('RD6-6X2-BTR','CUS-1TR-RD6','6x2 Buttercream',1,0.0000),('RD6-6X2-FLF','CUS-1TR-RD6','6x2 Full Fondant',1,NULL),('RD6-6X2-SMF','CUS-1TR-RD6','6x2 Semi Fondant',1,NULL),('RD6-6X3-BTR','CUS-1TR-RD6','6x3 Buttercream',1,NULL),('RD6-6X3-FLF','CUS-1TR-RD6','6x3 Full Fondant',1,NULL),('RD6-6X3-SMF','CUS-1TR-RD6','6x3 Semi Fondant',1,NULL),('RD6-6X4-BTR','CUS-1TR-RD6','6x4 Buttercream',1,NULL),('RD6-6X4-FLF','CUS-1TR-RD6','6x4 Full Fondant',1,NULL),('RD6-6X4-SMF','CUS-1TR-RD6','6x4 Semi Fondant',1,NULL),('RD6-6X5-BTR','CUS-1TR-RD6','6x5 Buttercream',1,NULL),('RD6-6X5-FLF','CUS-1TR-RD6','6x5 Full Fondant',1,NULL),('RD6-6X5-SMF','CUS-1TR-RD6','6x5 Semi Fondant',1,NULL),('RD6-6X6-BTR','CUS-1TR-RD6','6x6 Buttercream',1,0.0000),('RD6-6X6-FLF','CUS-1TR-RD6','6x6 Full Fondant',1,NULL),('RD6-6X6-SMF','CUS-1TR-RD6','6x6 Semi Fondant',1,NULL),('RD6-6X7-BTR','CUS-1TR-RD6','6x7 Buttercream',1,NULL),('RD6-6X7-FLF','CUS-1TR-RD6','6x7 Full Fondant',1,0.0000),('RD6-6X7-SMF','CUS-1TR-RD8','6x7 Semi Fondant',1,NULL),('RD8-8X2-BTR','CUS-1TR-RD8','8x2 Buttercream',1,NULL),('RD8-8X2-FLF','CUS-1TR-RD8','8x2 Full Fondant',1,NULL),('RD8-8X2-SMF','CUS-1TR-RD8','8x2 Semi Fondant',1,NULL),('RD8-8X3-BTR','CUS-1TR-RD8','8x3 Buttercream',1,NULL),('RD8-8X3-FLF','CUS-1TR-RD8','8x3 Full Fondant',1,NULL),('RD8-8X3-SMF','CUS-1TR-RD8','8x3 Semi Fondant',1,NULL),('RD8-8X4-BTR','CUS-1TR-RD8','8x4 Buttercream',1,NULL),('RD8-8X4-FLF','CUS-1TR-RD8','8x4 Full Fondant',1,NULL),('RD8-8X4-SMF','CUS-1TR-RD8','8x4 Semi Fondant',1,NULL),('RD8-8X5-BTR','CUS-1TR-RD8','8x5 Buttercream',1,NULL),('RD8-8X5-FLF','CUS-1TR-RD8','8x5 Full Fondant',1,NULL),('RD8-8X5-SMF','CUS-1TR-RD8','8x5 Semi Fondant',1,NULL),('RD8-8X6-BTR','CUS-1TR-RD8','8x6 Buttercream',1,NULL),('RD8-8X6-FLF','CUS-1TR-RD8','8x6 Full Fondant',1,NULL),('RD8-8X6-SMF','CUS-1TR-RD8','8x6 Semi Fondant',1,NULL),('RD8-8X7-BTR','CUS-1TR-RD8','8x7 Buttercream',1,NULL),('RD8-8X7-FLF','CUS-1TR-RD8','8x7 Full Fondant',1,NULL),('RD8-8X7-SMF','CUS-1TR-RD8','8x7 Semi Fondant',1,NULL),('REC-192-BTR','CUS-REC-CAK','12x9x2.5 Buttercream',1,NULL),('REC-192-FLF','CUS-REC-CAK','12x9x2.5 Full Fondant',1,NULL),('REC-192-SMF','CUS-REC-CAK','12x9x2.5 Semi Fondant',1,NULL),('REC-962-BTR','CUS-REC-CAK','9x6x2.5 Buttercream',1,NULL),('REC-962-FLF','CUS-REC-CAK','9x6x2.5 Full Fondant',1,NULL),('REC-962-SMF','CUS-REC-CAK','9x6x2.5 Semi Fondant',1,NULL),('SQR-662-BTR','CUS-SQR-CAK','6x6x2.5 Buttercream',1,NULL),('SQR-662-FLF','CUS-SQR-CAK','6x6x2.5 Full Fondant',1,NULL),('SQR-662-SMF','CUS-SQR-CAK','6x6x2.5 Semi Fondant',1,NULL),('SQR-882-BTR','CUS-SQR-CAK','8x8x2.5 Buttercream',1,NULL),('SQR-882-FLF','CUS-SQR-CAK','8x8x2.5 Full Fondant',1,NULL),('SQR-882-SMF','CUS-SQR-CAK','8x8x2.5 Semi Fondant',1,NULL);
+INSERT INTO `m222-recipe_variant3` VALUES ('BNT-C42-ALL','CUS-CHC-BNT','4x2 All Fondant',1,NULL),('BNT-C42-I2D','CUS-CHC-BNT','4x2 Icing with 2D',1,NULL),('BNT-R42-ALL','CUS-RDV-BNT','4x2 All Fondant',1,0.0000),('BNT-R42-I2D','CUS-RDV-BNT','4x2 Icing with 2D',1,NULL),('CHI-6IN-ALC','CHI-ALC-CHE','6\" (Inches)',1,NULL),('CHI-6IN-BCC','CHI-BCC-CHE','6\" (Inches)',1,NULL),('CHI-6IN-BLU','CHI-BLU-CHE','6\" (Inches)',1,NULL),('CHI-6IN-MWC','CHI-MWC-CHE','6\" (Inches)',1,NULL),('CHI-6IN-ORO','CHI-ORO-CHE','6\" (Inches)',1,NULL),('CHI-6IN-SMO','CHI-SMO-CHE','6\" (Inches)',1,NULL),('CHI-6IN-UBE','CHI-UBE-CHE','6\" (Inches)',1,NULL),('CHI-8IN-ALC','CHI-ALC-CHE','8\" (Inches)',1,NULL),('CHI-8IN-BCC','CHI-BCC-CHE','8\" (Inches)',1,NULL),('CHI-8IN-BLU','CHI-BLU-CHE','8\" (Inches)',1,NULL),('CHI-8IN-MWC','CHI-MWC-CHE','8\" (Inches)',1,NULL),('CHI-8IN-ORO','CHI-ORO-CHE','8\" (Inches)',1,NULL),('CHI-8IN-SMO','CHI-SMO-CHE','8\" (Inches)',1,NULL),('CHI-8IN-UBE','CHI-UBE-CHE','8\" (Inches)',1,NULL),('CLA-B62-BKD','CLA-BBL-CHE','6x2.5',1,NULL),('CLA-B62-CHL','CLA-CHL-BLU','6x2.5',1,NULL),('CLA-B82-BKD','CLA-BBL-CHE','8x2.5',1,NULL),('CLA-M62-CHL','CLA-CHL-MAN','6x2.5',1,NULL),('CLA-M62-CML','CLA-MAN-CAR','6x2',1,NULL),('CLA-M63-CML','CLA-MAN-CAR','6x3',1,NULL),('CLA-M64-CML','CLA-MAN-CAR','6x4',1,NULL),('CLA-M82-CML','CLA-MAN-CAR','8x2',1,NULL),('CLA-S62-BKD','CLA-BST-CHE','6x2.5',1,NULL),('CLA-S62-CHL','CLA-CHL-STR','6x2.5',1,NULL),('CLA-S82-BKD','CLA-BST-CHE','8x2.5',1,NULL),('CLA-U62-CML','CLA-UBE-CAR','6x2',1,NULL),('CLA-U63-CML','CLA-UBE-CAR','6x3',1,NULL),('CLA-U64-CML','CLA-UBE-CAR','6x4',1,NULL),('CLA-U82-CML','CLA-UBE-CAR','8x2',1,NULL),('CLA-Y62-CML','CLA-YEM-CAR','6x2',1,0.0000),('CLA-Y63-CML','CLA-YEM-CAR','6x3',1,NULL),('CLA-Y64-CML','CLA-YEM-CAR','6x4',1,NULL),('CLA-Y82-CML','CLA-YEM-CAR','8x2',1,NULL),('MIN-3X3-BTR','CUS-1TR-MIN','3x3 Buttercream',1,NULL),('MIN-3X3-FLF','CUS-1TR-MIN','3x3 Full Fondant',1,NULL),('MIN-3X3-SMF','CUS-1TR-MIN','3x3 Semi Fondant',1,NULL),('MIN-3X4-BTR','CUS-1TR-MIN','3x4 Buttercream',1,NULL),('MIN-3X4-FLF','CUS-1TR-MIN','3x4 Full Fondant',1,NULL),('MIN-3X4-SMF','CUS-1TR-MIN','3x4 Semi Fondant',1,NULL),('MIN-4X3-BTR','CUS-1TR-MIN','4x3 Buttercream',1,NULL),('MIN-4X3-FLF','CUS-1TR-MIN','4x3 Full Fondant',1,NULL),('MIN-4X3-SMF','CUS-1TR-MIN','4x3 Semi Fondant',1,NULL),('MIN-4X4-BTR','CUS-1TR-MIN','4x4 Buttercream',1,NULL),('MIN-4X4-FLF','CUS-1TR-MIN','4x4 Full Fondant',1,NULL),('MIN-4X4-SMF','CUS-1TR-MIN','4x4 Semi Fondant',1,NULL),('MIN-4X5-BTR','CUS-1TR-MIN','4x5 Buttercream',1,NULL),('MIN-4X5-FLF','CUS-1TR-MIN','4x5 Full Fondant',1,NULL),('MIN-4X5-SMF','CUS-1TR-MIN','4x5 Semi Fondant',1,NULL),('MIN-B33-ALL','CUS-2TR-MIN','3x3/4x3 All Fondant',1,NULL),('MIN-B33-SMF','CUS-2TR-MIN','3x3/4x3 Semi Fondant',1,NULL),('MIN-B44-ALL','CUS-2TR-MIN','3x4/4x4 All Fondant',1,NULL),('MIN-B44-SMF','CUS-2TR-MIN','3x4/4x4 Semi Fondant',1,NULL),('OVR-VIE-DAN','VIE-LEC-DAN','Standard',1,NULL),('OVR-VIE-DLM','VIE-DBL-ALM','Standard',1,11.1500),('OVR-VIE-DPC','VIE-DBL-PPC','Standard',1,NULL),('OVR-VIE-HAC','VIE-HAC-CRO','Standard',1,NULL),('OVR-VIE-PBU','VIE-PBU-CRO','Standard',1,NULL),('OVR-VIE-PPC','VIE-PPC-CRO','Standard',1,NULL),('OVR-VIE-STR','VIE-STR-CRO','Standard',1,NULL),('PRE-C62-CIN','PRE-CAR-CIN','6x2',1,0.0000),('PRE-C63-CIN','PRE-CAR-CIN','6x3',1,NULL),('PRE-C64-CIN','PRE-CAR-CIN','6x4',1,NULL),('PRE-C82-CIN','PRE-CAR-CIN','8x2',1,NULL),('PRE-D62-MCH','PRE-DRU-MOI','6x2',1,NULL),('PRE-D63-MCH','PRE-DRU-MOI','6x3',1,NULL),('PRE-D64-MCH','PRE-DRU-MOI','6x4',1,NULL),('PRE-D82-MCH','PRE-DRU-MOI','8x2',1,NULL),('PRE-R62-RMC','PRE-CHC-RUM','6x2',1,NULL),('PRE-R62-VEL','PRE-RED-VEL','6x2',1,NULL),('PRE-R63-RMC','PRE-CHC-RUM','6x3',1,NULL),('PRE-R63-VEL','PRE-RED-VEL','6x3',1,NULL),('PRE-R64-RMC','PRE-CHC-RUM','6x4',1,NULL),('PRE-R64-VEL','PRE-RED-VEL','6x4',1,NULL),('PRE-R82-RMC','PRE-CHC-RUM','8x2',1,NULL),('PRE-R82-VEL','PRE-RED-VEL','8x2',1,NULL),('PRE-T62-CCC','PRE-TIR-CRE','6x2',1,NULL),('PRE-T63-CCC','PRE-TIR-CRE','6x3',1,NULL),('PRE-T64-CCC','PRE-TIR-CRE','6x4',1,NULL),('PRE-T82-CCC','PRE-TIR-CRE','8x2',1,NULL),('PRE-U62-MCP','PRE-UBE-MAC','6x2',1,NULL),('PRE-U63-MCP','PRE-UBE-MAC','6x3',1,NULL),('PRE-U64-MCP','PRE-UBE-MAC','6x4',1,NULL),('PRE-U82-MCP','PRE-UBE-MAC','8x2',1,NULL),('R26-433-ALL','CUS-2TR-RD6','4x3/6x3 All Fondant',1,NULL),('R26-433-BTR','CUS-2TR-RD6','4x3/6x3 Buttercream',1,NULL),('R26-434-ALL','CUS-2TR-RD6','4x3/6x4 All Fondant',1,NULL),('R26-434-BTR','CUS-2TR-RD6','4x3/6x4 Buttercream',1,NULL),('R26-444-ALL','CUS-2TR-RD6','4x4/6x4 All Fondant',1,NULL),('R26-444-BTR','CUS-2TR-RD6','4x4/6x4 Buttercream',1,NULL),('R26-445-ALL','CUS-2TR-RD6','4x4/6x5 All Fondant',1,NULL),('R26-445-BTR','CUS-2TR-RD6','4x4/6x5 Buttercream',1,NULL),('R26-455-ALL','CUS-2TR-RD6','4x5/6x5 All Fondant',1,NULL),('R26-455-BTR','CUS-2TR-RD6','4x5/6x5 Buttercream',1,NULL),('R26-456-ALL','CUS-2TR-RD6','4x5/6x6 All Fondant',1,NULL),('R26-456-BTR','CUS-2TR-RD6','4x5/6x6 Buttercream',1,NULL),('R2T-644-ALL','CUS-2TR-RND','6x4/8x4 All Fondant',1,NULL),('R2T-644-BTR','CUS-2TR-RND','6x4/8x4 Buttercream',1,NULL),('R2T-646-ALL','CUS-2TR-RND','6x4/8x5 All Fondant',1,NULL),('R2T-646-BTR','CUS-2TR-RND','6x4/8x5 Buttercream',1,NULL),('R2T-654-ALL','CUS-2TR-RND','6x5/8x4 All Fondant',1,NULL),('R2T-654-BTR','CUS-2TR-RND','6x5/8x4 Buttercream',1,NULL),('R2T-655-ALL','CUS-2TR-RND','6x5/8x5 All Fondant',1,NULL),('R2T-655-BTR','CUS-2TR-RND','6x5/8x5 Buttercream',1,NULL),('R2T-665-ALL','CUS-2TR-RND','6x6/8x5 All Fondant',1,NULL),('R2T-665-BTR','CUS-2TR-RND','6x6/8x5 Buttercream',1,NULL),('R2T-666-ALL','CUS-2TR-RND','6x6/8x6 All Fondant',1,NULL),('R2T-666-BTR','CUS-2TR-RND','6x6/8x6 Buttercream',1,NULL),('R2T-676-ALL','CUS-2TR-RND','6x7/8x6 All Fondant',1,NULL),('R2T-676-BTR','CUS-2TR-RND','6x7/8x6 Buttercream',1,NULL),('R2T-677-ALL','CUS-2TR-RND','6x7/8x7 All Fondant',1,NULL),('R2T-677-BTR','CUS-2TR-RND','6x7/8x7 Buttercream',1,NULL),('RD6-6X2-BTR','CUS-1TR-RD6','6x2 Buttercream',1,NULL),('RD6-6X2-FLF','CUS-1TR-RD6','6x2 Full Fondant',1,NULL),('RD6-6X2-SMF','CUS-1TR-RD6','6x2 Semi Fondant',1,NULL),('RD6-6X3-BTR','CUS-1TR-RD6','6x3 Buttercream',1,NULL),('RD6-6X3-FLF','CUS-1TR-RD6','6x3 Full Fondant',1,NULL),('RD6-6X3-SMF','CUS-1TR-RD6','6x3 Semi Fondant',1,NULL),('RD6-6X4-BTR','CUS-1TR-RD6','6x4 Buttercream',1,NULL),('RD6-6X4-FLF','CUS-1TR-RD6','6x4 Full Fondant',1,NULL),('RD6-6X4-SMF','CUS-1TR-RD6','6x4 Semi Fondant',1,NULL),('RD6-6X5-BTR','CUS-1TR-RD6','6x5 Buttercream',1,NULL),('RD6-6X5-FLF','CUS-1TR-RD6','6x5 Full Fondant',1,NULL),('RD6-6X5-SMF','CUS-1TR-RD6','6x5 Semi Fondant',1,NULL),('RD6-6X6-BTR','CUS-1TR-RD6','6x6 Buttercream',1,0.0000),('RD6-6X6-FLF','CUS-1TR-RD6','6x6 Full Fondant',1,NULL),('RD6-6X6-SMF','CUS-1TR-RD6','6x6 Semi Fondant',1,NULL),('RD6-6X7-BTR','CUS-1TR-RD6','6x7 Buttercream',1,NULL),('RD6-6X7-FLF','CUS-1TR-RD6','6x7 Full Fondant',1,0.0000),('RD6-6X7-SMF','CUS-1TR-RD8','6x7 Semi Fondant',1,NULL),('RD8-8X2-BTR','CUS-1TR-RD8','8x2 Buttercream',1,NULL),('RD8-8X2-FLF','CUS-1TR-RD8','8x2 Full Fondant',1,NULL),('RD8-8X2-SMF','CUS-1TR-RD8','8x2 Semi Fondant',1,NULL),('RD8-8X3-BTR','CUS-1TR-RD8','8x3 Buttercream',1,NULL),('RD8-8X3-FLF','CUS-1TR-RD8','8x3 Full Fondant',1,NULL),('RD8-8X3-SMF','CUS-1TR-RD8','8x3 Semi Fondant',1,NULL),('RD8-8X4-BTR','CUS-1TR-RD8','8x4 Buttercream',1,NULL),('RD8-8X4-FLF','CUS-1TR-RD8','8x4 Full Fondant',1,NULL),('RD8-8X4-SMF','CUS-1TR-RD8','8x4 Semi Fondant',1,NULL),('RD8-8X5-BTR','CUS-1TR-RD8','8x5 Buttercream',1,NULL),('RD8-8X5-FLF','CUS-1TR-RD8','8x5 Full Fondant',1,NULL),('RD8-8X5-SMF','CUS-1TR-RD8','8x5 Semi Fondant',1,NULL),('RD8-8X6-BTR','CUS-1TR-RD8','8x6 Buttercream',1,NULL),('RD8-8X6-FLF','CUS-1TR-RD8','8x6 Full Fondant',1,NULL),('RD8-8X6-SMF','CUS-1TR-RD8','8x6 Semi Fondant',1,NULL),('RD8-8X7-BTR','CUS-1TR-RD8','8x7 Buttercream',1,NULL),('RD8-8X7-FLF','CUS-1TR-RD8','8x7 Full Fondant',1,NULL),('RD8-8X7-SMF','CUS-1TR-RD8','8x7 Semi Fondant',1,NULL),('REC-192-BTR','CUS-REC-CAK','12x9x2.5 Buttercream',1,NULL),('REC-192-FLF','CUS-REC-CAK','12x9x2.5 Full Fondant',1,NULL),('REC-192-SMF','CUS-REC-CAK','12x9x2.5 Semi Fondant',1,NULL),('REC-962-BTR','CUS-REC-CAK','9x6x2.5 Buttercream',1,NULL),('REC-962-FLF','CUS-REC-CAK','9x6x2.5 Full Fondant',1,NULL),('REC-962-SMF','CUS-REC-CAK','9x6x2.5 Semi Fondant',1,NULL),('SQR-662-BTR','CUS-SQR-CAK','6x6x2.5 Buttercream',1,NULL),('SQR-662-FLF','CUS-SQR-CAK','6x6x2.5 Full Fondant',1,NULL),('SQR-662-SMF','CUS-SQR-CAK','6x6x2.5 Semi Fondant',1,NULL),('SQR-882-BTR','CUS-SQR-CAK','8x8x2.5 Buttercream',1,NULL),('SQR-882-FLF','CUS-SQR-CAK','8x8x2.5 Full Fondant',1,NULL),('SQR-882-SMF','CUS-SQR-CAK','8x8x2.5 Semi Fondant',1,NULL);
 /*!40000 ALTER TABLE `m222-recipe_variant3` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -939,7 +1274,7 @@ CREATE TABLE `m3-production_batch` (
   PRIMARY KEY (`prodbatch-Id`),
   KEY `fk_prod_batch_recipe_variant3` (`recvar-Id`),
   CONSTRAINT `fk_prod_batch_recipe_variant3` FOREIGN KEY (`recvar-Id`) REFERENCES `m222-recipe_variant3` (`recvar-Id`)
-) ENGINE=InnoDB AUTO_INCREMENT=21 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=22 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -948,7 +1283,7 @@ CREATE TABLE `m3-production_batch` (
 
 LOCK TABLES `m3-production_batch` WRITE;
 /*!40000 ALTER TABLE `m3-production_batch` DISABLE KEYS */;
-INSERT INTO `m3-production_batch` VALUES (4,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Finished'),(5,'SQR-662-SMF','Base Square Cake | 6x6x2.5 | Semi Fondant',2,'Cancelled'),(6,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',2,'Finished'),(7,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',2,'Finished'),(8,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Finished'),(9,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Finished'),(10,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Finished'),(11,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',2,'Cancelled'),(12,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Finished'),(13,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Cancelled'),(14,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',2,'Finished'),(15,'OVR-VIE-STR','Strawberry Croissant | Standard',1,'Pending'),(16,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',1,'Finished'),(17,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',2,'Finished'),(18,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',4,'Finished'),(19,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',1,'Pending'),(20,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',1,'Pending');
+INSERT INTO `m3-production_batch` VALUES (4,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Finished'),(5,'SQR-662-SMF','Base Square Cake | 6x6x2.5 | Semi Fondant',2,'Cancelled'),(6,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',2,'Finished'),(7,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',2,'Finished'),(8,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Finished'),(9,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Finished'),(10,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Finished'),(11,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',2,'Cancelled'),(12,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Finished'),(13,'SQR-662-BTR','Base Square Cake | 6x6x2.5 | Buttercream',1,'Cancelled'),(14,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',2,'Finished'),(15,'OVR-VIE-STR','Strawberry Croissant | Standard',1,'Pending'),(16,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',1,'Finished'),(17,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',2,'Finished'),(18,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',4,'Finished'),(19,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',1,'Pending'),(20,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',1,'Pending'),(21,'OVR-VIE-DLM','Double Baked Almond Croissant | Standard',1,'Finished');
 /*!40000 ALTER TABLE `m3-production_batch` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -970,7 +1305,7 @@ CREATE TABLE `m33-production_log` (
   PRIMARY KEY (`prodlog-Id`),
   KEY `fk_prodbatch-Id` (`prodbatch-Id`),
   CONSTRAINT `fk_prodbatch-Id` FOREIGN KEY (`prodbatch-Id`) REFERENCES `m3-production_batch` (`prodbatch-Id`)
-) ENGINE=InnoDB AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=13 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -979,7 +1314,7 @@ CREATE TABLE `m33-production_log` (
 
 LOCK TABLES `m33-production_log` WRITE;
 /*!40000 ALTER TABLE `m33-production_log` DISABLE KEYS */;
-INSERT INTO `m33-production_log` VALUES (1,4,1,0,'2026-10-31','2026-10-20 14:52:47',''),(2,6,1,1,'2026-10-31','2026-10-20 15:01:29','Burnt'),(3,7,1,1,'2026-10-30','2026-10-20 15:08:28','Burnt'),(4,9,1,0,'2026-10-31','2026-10-20 16:54:26',''),(5,10,1,0,'2026-10-31','2026-10-20 16:55:13',''),(6,8,1,0,'2026-10-19','2026-10-20 16:56:15',''),(7,12,1,0,'2026-11-30','2026-11-01 11:25:30',''),(8,14,2,0,'2026-11-30','2026-11-01 12:41:55',''),(9,16,1,0,'2026-11-30','2026-11-19 11:30:31',''),(10,17,1,1,'2026-11-30','2026-11-20 11:14:42','Burnt'),(11,18,4,0,'2026-12-12','2026-12-08 04:40:05','');
+INSERT INTO `m33-production_log` VALUES (1,4,1,0,'2026-10-31','2026-10-20 14:52:47',''),(2,6,1,1,'2026-10-31','2026-10-20 15:01:29','Burnt'),(3,7,1,1,'2026-10-30','2026-10-20 15:08:28','Burnt'),(4,9,1,0,'2026-10-31','2026-10-20 16:54:26',''),(5,10,1,0,'2026-10-31','2026-10-20 16:55:13',''),(6,8,1,0,'2026-10-19','2026-10-20 16:56:15',''),(7,12,1,0,'2026-11-30','2026-11-01 11:25:30',''),(8,14,2,0,'2026-11-30','2026-11-01 12:41:55',''),(9,16,1,0,'2026-11-30','2026-11-19 11:30:31',''),(10,17,1,1,'2026-11-30','2026-11-20 11:14:42','Burnt'),(11,18,4,0,'2026-12-12','2026-12-08 04:40:05',''),(12,21,1,0,'2026-12-31','2026-12-09 05:00:35','');
 /*!40000 ALTER TABLE `m33-production_log` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -999,7 +1334,7 @@ CREATE TABLE `m4-finishedgoods_master` (
   PRIMARY KEY (`fgm-Id`),
   KEY `fk_prodlog-Id` (`prodlog-Id`),
   CONSTRAINT `fk_prodlog-Id` FOREIGN KEY (`prodlog-Id`) REFERENCES `m33-production_log` (`prodlog-Id`)
-) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -1008,7 +1343,7 @@ CREATE TABLE `m4-finishedgoods_master` (
 
 LOCK TABLES `m4-finishedgoods_master` WRITE;
 /*!40000 ALTER TABLE `m4-finishedgoods_master` DISABLE KEYS */;
-INSERT INTO `m4-finishedgoods_master` VALUES (1,4,2,'2026-10-31','Expired'),(2,5,1,'2026-10-20','Expired'),(3,6,1,'2026-10-19','Expired'),(4,7,1,'2026-11-30','Expired'),(5,8,0,'2026-11-30','In-Stock'),(6,9,1,'2026-11-30','Expired'),(7,10,0,'2026-11-30','Expired'),(8,11,5,'2026-12-12','In-Stock');
+INSERT INTO `m4-finishedgoods_master` VALUES (1,4,2,'2026-10-31','Expired'),(2,5,1,'2026-10-20','Expired'),(3,6,1,'2026-10-19','Expired'),(4,7,1,'2026-11-30','Expired'),(5,8,0,'2026-11-30','In-Stock'),(6,9,1,'2026-11-30','Expired'),(7,10,0,'2026-11-30','Expired'),(8,11,5,'2026-12-12','In-Stock'),(9,12,1,'2026-12-31','In-Stock');
 /*!40000 ALTER TABLE `m4-finishedgoods_master` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -1159,10 +1494,6 @@ INSERT INTO `m9-dispatch_record` VALUES (5,2,NULL,NULL,'2026-11-01 18:46:47',1,'
 UNLOCK TABLES;
 
 --
--- Dumping events for database 'cl-inv_test'
---
-
---
 -- Dumping routines for database 'cl-inv_test'
 --
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
@@ -1175,4 +1506,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed
+-- Dump completed on 2026-12-09 10:06:02

@@ -1,10 +1,11 @@
 <?php
-// staff.php - shared building blocks for the CakeLab staff systems (Inventory, POS, Sales).
+// staff.php - shared building blocks for the CakeLab staff systems (Inventory, POS, Sales, Kiosk counter).
 //
 //   clStaffHead()          <head> tags: favicons, brand fonts, staff.css and the system's accent.
 //   clIcon('name')         a small inline line icon (inherits the text color).
 //   clSidebar([...])       the header and sidebar every staff system draws.
 //   clCrumbs([...])        breadcrumb trail for drill-down pages (replaces the eyebrow).
+//   clLoginLogo() ...      sign-in screens: clLoginLogo, clLoginSwitch, clLoginFooter, clLoginFormScript.
 //
 // The look itself lives in /cl-test/assets/css/staff.css. Its header comment lists the
 // components and the conventions a page should follow.
@@ -21,20 +22,23 @@ if (!function_exists('clStaffHead')) {
             'inventory' => ['Inventory', '#2563eb', '#1d4ed8', '#eaf1fe', 'cakelab-inventory/clInventoryMid.svg', 'cakelab-inventory/clInventory.svg', '/cl-test/invtest/dashboard.php', 'Ingredients, production and dispatch'],
             'pos' => ['Point of Sale', '#0f766e', '#115e59', '#e6f4f2', 'cakelab-retail/clRetailMid.svg', 'cakelab-retail/clRetail.svg', '/cl-test/postest/plogin.php', 'Counter, shift and branch records'],
             'sales' => ['Sales', '#7c3aed', '#6d28d9', '#f1eafe', 'cakelab-sales/clSalesMid.svg', 'cakelab-sales/clSales.svg', '/cl-test/salestest/dashboard.php', 'Revenue, reports and transactions'],
+            'kiosk' => ['Kiosk', '#d92323', '#b51c1c', '#fdecea', 'cakelab-kiosk/clKioskMid.svg', 'cakelab-kiosk/clKiosk.svg', '/cl-test/kiosktest/custom/login.php', 'Kiosk orders, counter and cake stock'],
         ];
     }
 
     // Systems an account role may open; the header's system switcher lists only these.
     // Inventory and Sales sign in owner/admin accounts (baker is a shared Inventory mode,
-    // kept out of Sales); POS signs in owner, Retail Manager and Retail Cashier accounts.
+    // kept out of Sales); POS signs in owner, Retail Manager and Retail Cashier accounts;
+    // the Kiosk counter signs in owner and Bakeshop Cashier accounts.
     function clStaffSystemsForRole(string $role): array
     {
         $access = [
-            'owner' => ['inventory', 'pos', 'sales'],
+            'owner' => ['inventory', 'pos', 'sales', 'kiosk'],
             'admin' => ['inventory', 'sales'],
             'baker' => ['inventory'],
             'Retail Manager' => ['pos'],
             'Retail Cashier' => ['pos'],
+            'Bakeshop Cashier' => ['kiosk'],
         ];
 
         return $access[$role] ?? [];
@@ -49,6 +53,9 @@ if (!function_exists('clStaffHead')) {
         if (strpos($self, '/salestest/') !== false) {
             return 'sales';
         }
+        if (strpos($self, '/kiosktest/') !== false) {
+            return 'kiosk';
+        }
         return 'inventory';
     }
 
@@ -59,7 +66,7 @@ if (!function_exists('clStaffHead')) {
     }
 
     // Call inside <head>, in place of any other stylesheet link for the shell.
-    // $system: 'inventory' | 'pos' | 'sales'; null reads it from the page's folder.
+    // $system: 'inventory' | 'pos' | 'sales' | 'kiosk'; null reads it from the page's folder.
     function clStaffHead(?string $system = null): void
     {
         $systems = clStaffSystems();
@@ -86,6 +93,12 @@ if (!function_exists('clStaffHead')) {
                 '--cl-side-hover' => 'rgba(222, 205, 255, .08)', '--cl-side-border' => 'rgba(222, 205, 255, .11)',
                 '--cl-canvas' => '#f5f3fa', '--cl-surface-2' => '#f9f7fc', '--cl-hover' => '#efebf7',
                 '--cl-track' => '#e7e2f1', '--cl-border' => '#e6e1ee', '--cl-border-strong' => '#d6cee4', '--cl-border-hover' => '#c1b6d6', '--cl-shadow-rgb' => '46, 30, 78',
+            ],
+            'kiosk' => [
+                '--cl-side-bg' => '#2b1413', '--cl-side-active-bg' => '#fbd9d3', '--cl-side-active-text' => '#5c1310', '--cl-side-text' => '#e6d0cb', '--cl-side-muted' => '#b3928c',
+                '--cl-side-hover' => 'rgba(255, 214, 205, .08)', '--cl-side-border' => 'rgba(255, 214, 205, .12)',
+                '--cl-canvas' => '#faf5f3', '--cl-surface-2' => '#fcf9f7', '--cl-hover' => '#f6eeeb',
+                '--cl-track' => '#f1e5e1', '--cl-border' => '#eee4e0', '--cl-border-strong' => '#e0d3cd', '--cl-border-hover' => '#cdbbb4', '--cl-shadow-rgb' => '74, 44, 30',
             ],
         ][$system];
         $paletteCss = '';
@@ -178,9 +191,107 @@ if (!function_exists('clStaffHead')) {
             'search' => '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
             'grid' => '<circle cx="5" cy="5" r="1.6" fill="currentColor"/><circle cx="12" cy="5" r="1.6" fill="currentColor"/><circle cx="19" cy="5" r="1.6" fill="currentColor"/><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/><circle cx="5" cy="19" r="1.6" fill="currentColor"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/><circle cx="19" cy="19" r="1.6" fill="currentColor"/>',
             'print' => '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
+            'arrow-left' => '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+            'chevron-right' => '<path d="M9 6l6 6-6 6"/>',
+            'eye' => '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+            'eye-off' => '<path d="M10.6 5.1A10.8 10.8 0 0112 5c6.4 0 10 7 10 7a17.6 17.6 0 01-3.2 4.2"/><path d="M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7c1.8 0 3.4-.5 4.8-1.3"/><path d="M9.9 9.9a3 3 0 004.2 4.2"/><path d="M3 3l18 18"/>',
+            'lock' => '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/>',
+            'chef' => '<path d="M7 14.5V20h10v-5.5"/><path d="M17 14.5a4 4 0 00.8-7.9 5 5 0 00-11.6 0A4 4 0 007 14.5z"/><path d="M7 17h10"/>',
+            'alert' => '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5"/><circle cx="12" cy="16.5" r=".6" fill="currentColor"/>',
+            'cake' => '<path d="M4 20h16"/><path d="M5 20v-7a2 2 0 012-2h10a2 2 0 012 2v7"/><path d="M5 15.5c1.2 0 1.2 1 2.3 1s1.2-1 2.4-1 1.1 1 2.3 1 1.2-1 2.3-1 1.2 1 2.4 1 1.1-1 2.3-1"/><path d="M12 11V8"/><path d="M12 5.2c.9-1 .9-1.7 0-2.7-.9 1-.9 1.7 0 2.7z"/>',
+            'check' => '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+            'x' => '<path d="M6 6l12 12M18 6L6 18"/>',
         ];
         $body = $paths[$name] ?? $paths['box'];
         return '<svg class="' . htmlspecialchars($class, ENT_QUOTES, 'UTF-8') . '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . $body . '</svg>';
+    }
+
+    // The system's logo (cropped to its artwork), shown at the top of the sign-in card.
+    function clLoginLogo(string $system): string
+    {
+        $systems = clStaffSystems();
+        $system = isset($systems[$system]) ? $system : clStaffSystem();
+        $logoBox = ['inventory' => [156, 2772], 'pos' => [172, 2734], 'sales' => [656, 1756], 'kiosk' => [172, 2616]][$system];
+        $label = htmlspecialchars('CakeLab ' . $systems[$system][0], ENT_QUOTES, 'UTF-8');
+        return '<span class="cl-login-logo" style="--logo-x: ' . $logoBox[0] . '; --logo-w: ' . $logoBox[1] . ';">'
+            . '<img src="/cl-test/assets/logos/' . htmlspecialchars($systems[$system][5], ENT_QUOTES, 'UTF-8') . '" alt="' . $label . '" width="240" height="240"></span>';
+    }
+
+    // Links from one sign-in screen to the other two, each with its system's color dot.
+    function clLoginSwitch(string $current): string
+    {
+        $pages = [
+            'inventory' => ['Inventory', '/cl-test/invtest/invlogin.php'],
+            'pos' => ['Point of Sale', '/cl-test/postest/plogin.php'],
+            'sales' => ['Sales', '/cl-test/salestest/slogin.php'],
+            'kiosk' => ['Kiosk', '/cl-test/kiosktest/custom/login.php'],
+        ];
+        $colors = array_map(static fn(array $system): string => $system[1], clStaffSystems());
+        $links = '';
+        foreach ($pages as $key => [$label, $href]) {
+            if ($key === $current) {
+                continue;
+            }
+            $links .= '<a class="cl-login-system" href="' . $href . '" style="--dot: ' . $colors[$key] . ';">'
+                . '<span class="cl-login-system-dot" aria-hidden="true"></span>' . $label . '</a>';
+        }
+        return '<nav class="cl-login-switch" aria-label="Other CakeLab systems"><span>Other systems</span>' . $links . '</nav>';
+    }
+
+    // Under the sign-in card: links to the other systems' sign-in pages and a copyright line.
+    function clLoginFooter(string $current): string
+    {
+        return clLoginSwitch($current) . '<p class="cl-login-copy">&copy; ' . date('Y') . ' CakeLab</p>';
+    }
+
+    // Sign-in form helpers: show/hide password buttons, a Caps Lock warning, and a busy
+    // state on submit so a slow sign-in is not clicked twice.
+    function clLoginFormScript(): void
+    {
+        ?>
+<script>
+(function () {
+    var hour = new Date().getHours();
+    var greeting = hour < 12 ? 'Good morning' : (hour < 18 ? 'Good afternoon' : 'Good evening');
+    document.querySelectorAll('[data-cl-greeting]').forEach(function (el) { el.textContent = greeting; });
+    document.querySelectorAll('[data-cl-reveal]').forEach(function (button) {
+        var input = document.getElementById(button.getAttribute('data-cl-reveal'));
+        var show = button.querySelector('[data-icon="show"]');
+        var hide = button.querySelector('[data-icon="hide"]');
+        button.addEventListener('click', function () {
+            var reveal = input.type === 'password';
+            input.type = reveal ? 'text' : 'password';
+            button.setAttribute('aria-pressed', reveal ? 'true' : 'false');
+            button.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
+            show.hidden = reveal;
+            hide.hidden = !reveal;
+            input.focus();
+        });
+    });
+    document.querySelectorAll('[data-cl-capslock]').forEach(function (hint) {
+        var input = document.getElementById(hint.getAttribute('data-cl-capslock'));
+        function check(event) {
+            if (event.getModifierState) { hint.hidden = !event.getModifierState('CapsLock'); }
+        }
+        input.addEventListener('keydown', check);
+        input.addEventListener('keyup', check);
+        input.addEventListener('blur', function () { hint.hidden = true; });
+    });
+    document.querySelectorAll('form[data-cl-busy]').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            var button = form.querySelector('[type="submit"]');
+            if (!button) { return; }
+            window.setTimeout(function () {
+                button.disabled = true;
+                button.setAttribute('aria-busy', 'true');
+                var label = button.querySelector('[data-busy-label]');
+                if (label) { label.textContent = label.getAttribute('data-busy-label'); }
+            }, 0);
+        });
+    });
+})();
+</script>
+        <?php
     }
 
     // Draws the shell of a staff page: the top header and the left sidebar.
@@ -188,7 +299,7 @@ if (!function_exists('clStaffHead')) {
     //   middle (the active one underlined), a system switcher and the account menu on the right.
     //   Sidebar: the full labeled menu, with sub-pages.
     //
-    //   system  'inventory' | 'pos' | 'sales'
+    //   system  'inventory' | 'pos' | 'sales' | 'kiosk'
     //   label   accessible name of the menu, e.g. 'Inventory navigation'
     //   home    URL of the logo link
     //   items   list of ['label', 'href', 'icon', 'active'] or
@@ -214,7 +325,7 @@ if (!function_exists('clStaffHead')) {
         $initials = $initials !== '' ? $initials : '?';
         // Where the artwork sits inside each square header logo (x and width, in its 3072-unit
         // viewBox; all three share the band y 1182-1806), so the logo can be cropped flush left.
-        $logoBox = ['inventory' => [156, 2772], 'pos' => [172, 2734], 'sales' => [656, 1756]][$system];
+        $logoBox = ['inventory' => [156, 2772], 'pos' => [172, 2734], 'sales' => [656, 1756], 'kiosk' => [172, 2616]][$system];
         $switcherSystems = $options['systems'] ?? clStaffSystemsForRole((string) ($options['user']['role'] ?? ''));
         if (!in_array($system, $switcherSystems, true)) {
             array_unshift($switcherSystems, $system);
@@ -258,7 +369,7 @@ if (!function_exists('clStaffHead')) {
                 <?php foreach ($switcherSystems as $key): ?>
                     <?php if (!isset($systems[$key])) { continue; } ?>
                     <a class="cl-system-link" href="<?= $e($systems[$key][6]) ?>" data-system="<?= $e($key) ?>"<?= $key === $system ? ' aria-current="true"' : '' ?>>
-                        <span class="cl-system-dot" aria-hidden="true"><?= clIcon(['inventory' => 'box', 'pos' => 'store', 'sales' => 'chart'][$key]) ?></span>
+                        <span class="cl-system-dot" aria-hidden="true"><?= clIcon(['inventory' => 'box', 'pos' => 'store', 'sales' => 'chart', 'kiosk' => 'cake'][$key]) ?></span>
                         <span><strong><?= $e($systems[$key][0]) ?></strong><small><?= $e($systems[$key][7]) ?></small></span>
                     </a>
                 <?php endforeach; ?>

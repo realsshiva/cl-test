@@ -1,5 +1,6 @@
 <?php
-// PoS-Kiosk transactions: kiosk orders paid at the kiosk counter (kiosktest/posk/kcounter.php).
+// PoS-Kiosk transactions: kiosk orders paid at the kiosk counter (kiosktest/posk/kcounter.php),
+// standard and custom cakes together, with items voided after payment taken off.
 // Shown inside the Transaction History frame (thistory.php), styled like tretail.php.
 require_once __DIR__ . '/../invtest/auth.php';
 invtestRequireStaff();
@@ -79,58 +80,83 @@ $transactions = [];
 if ($loadError === '') {
 	try {
 		$transactionsQuery = $conn->prepare(
-			'SELECT t.`ktm-TransactionId`, t.`ktm-TransactionDate`, t.`ktm-InvoiceNo`,
+			'SELECT t.`ktm-TransactionId`, t.`kcm-OrderId`, t.`ktm-TransactionDate`, t.`ktm-InvoiceNo`,
 			        t.`ktm-AmountDue`, t.`ktm-AmountTendered`, t.`ktm-Change`,
 			        t.`ktm-PaymentMode`, t.`ktm-ReferenceNo`, t.`ktm-Status`,
-			        m.`kcm-OrderTicketNo`,
-			        i.`kci-ItemId`, i.`kci-ProductName`, i.`kci-Quantity`,
-			        i.`kci-UnitPrice`, i.`kci-LineTotal`
+			        m.`kcm-OrderTicketNo`
 			 FROM `m14.3-kiosktransaction_master` t
 			 JOIN `m14-kioskcart_master` m
 			   ON m.`kcm-OrderId` = t.`kcm-OrderId`
-			 LEFT JOIN `m14.2-kioskcart_item` i
-			   ON i.`kcm-OrderId` = t.`kcm-OrderId`
 			 WHERE t.`ktm-TransactionDate` >= ?
 			   AND t.`ktm-TransactionDate` < ?
-			 ORDER BY t.`ktm-TransactionDate` DESC, t.`ktm-TransactionId` DESC,
-			          i.`kci-ItemId` ASC'
+			 ORDER BY t.`ktm-TransactionDate` DESC, t.`ktm-TransactionId` DESC'
 		);
 		$startDateTime = $startDate->format('Y-m-d 00:00:00');
 		$endDateTime = $endDate->format('Y-m-d 00:00:00');
 		$transactionsQuery->bind_param('ss', $startDateTime, $endDateTime);
 		$transactionsQuery->execute();
 		$result = $transactionsQuery->get_result();
-
+		$transactionOfOrder = [];
 		while ($row = $result->fetch_assoc()) {
 			$transactionId = (int)$row['ktm-TransactionId'];
-			if (!isset($transactions[$transactionId])) {
-				$mode = (string)$row['ktm-PaymentMode'];
-				$transactions[$transactionId] = [
-					'id' => $transactionId,
-					'date' => $row['ktm-TransactionDate'],
-					'invoice' => $row['ktm-InvoiceNo'],
-					'ticket' => (int)$row['kcm-OrderTicketNo'],
-					'amountDue' => $row['ktm-AmountDue'],
-					'tendered' => $row['ktm-AmountTendered'],
-					'change' => $row['ktm-Change'],
-					'paymentMode' => $paymentModeLabels[$mode] ?? $mode,
-					'reference' => (string)$row['ktm-ReferenceNo'],
-					'status' => (string)$row['ktm-Status'],
-					'quantity' => 0,
-					'items' => [],
-				];
-			}
-			if ($row['kci-ItemId'] !== null) {
-				$transactions[$transactionId]['quantity'] += (int)$row['kci-Quantity'];
-				$transactions[$transactionId]['items'][] = [
-					'name' => $row['kci-ProductName'],
-					'quantity' => (int)$row['kci-Quantity'],
-					'unitPrice' => $row['kci-UnitPrice'],
-					'lineTotal' => $row['kci-LineTotal'],
-				];
-			}
+			$mode = (string)$row['ktm-PaymentMode'];
+			$transactionOfOrder[(int)$row['kcm-OrderId']] = $transactionId;
+			$transactions[$transactionId] = [
+				'id' => $transactionId,
+				'date' => $row['ktm-TransactionDate'],
+				'invoice' => $row['ktm-InvoiceNo'],
+				'ticket' => (int)$row['kcm-OrderTicketNo'],
+				'amountDue' => (float)$row['ktm-AmountDue'],
+				'voided' => 0.0,
+				'tendered' => $row['ktm-AmountTendered'],
+				'change' => $row['ktm-Change'],
+				'paymentMode' => $paymentModeLabels[$mode] ?? $mode,
+				'reference' => (string)$row['ktm-ReferenceNo'],
+				'status' => (string)$row['ktm-Status'],
+				'quantity' => 0,
+				'items' => [],
+			];
 		}
 		$transactionsQuery->close();
+
+		// The cakes of those orders: standard (m14.2) and custom (m14.6 + m13.7), each with the
+		// quantity voided after payment (Post-Checkout voids in m14.5).
+		if ($transactionOfOrder !== []) {
+			$orderList = implode(',', array_keys($transactionOfOrder));
+			$itemsResult = $conn->query(
+				"SELECT i.`kcm-OrderId`, 0 AS `isCustom`, i.`kci-ItemId` AS `lineId`, i.`kci-ProductName` AS `name`,
+				        i.`kci-Quantity` AS `quantity`, i.`kci-UnitPrice` AS `unitPrice`,
+				        (SELECT COALESCE(SUM(v.`kvm-Quantity`), 0) FROM `m14.5-kioskvoid_master` v
+				         WHERE v.`kci-ItemId` = i.`kci-ItemId` AND v.`kvm-VoidType` = 'Post-Checkout') AS `voided`
+				 FROM `m14.2-kioskcart_item` i
+				 WHERE i.`kcm-OrderId` IN ($orderList)
+				 UNION ALL
+				 SELECT c.`kcm-OrderId`, 1, c.`kcc-Id`, CONCAT(a.`cca-ProductName`, ' (Custom)'),
+				        c.`kcc-Qty`, c.`kcc-UnitPrice`,
+				        (SELECT COALESCE(SUM(v.`kvm-Quantity`), 0) FROM `m14.5-kioskvoid_master` v
+				         WHERE v.`kcc-Id` = c.`kcc-Id` AND v.`kvm-VoidType` = 'Post-Checkout')
+				 FROM `m14.6-kcustom_cart_item` c
+				 JOIN `m13.7-custom_cake_addition` a ON a.`cca-Id` = c.`cca-Id`
+				 WHERE c.`kcm-OrderId` IN ($orderList)
+				 ORDER BY `isCustom`, `lineId`"
+			);
+			while ($row = $itemsResult->fetch_assoc()) {
+				$transactionId = $transactionOfOrder[(int)$row['kcm-OrderId']];
+				$quantity = (int)$row['quantity'];
+				$voided = min($quantity, (int)$row['voided']);
+				$unitPrice = (float)$row['unitPrice'];
+				$transactions[$transactionId]['quantity'] += $quantity - $voided;
+				$transactions[$transactionId]['voided'] += $unitPrice * $voided;
+				$transactions[$transactionId]['items'][] = [
+					'name' => $row['name'],
+					'quantity' => $quantity,
+					'voided' => $voided,
+					'unitPrice' => $unitPrice,
+					'lineTotal' => $unitPrice * ($quantity - $voided),
+				];
+			}
+			$itemsResult->free();
+		}
 	} catch (mysqli_sql_exception $exception) {
 		error_log('Kiosk transaction history database error: ' . $exception->getMessage());
 		http_response_code(500);
@@ -138,10 +164,12 @@ if ($loadError === '') {
 	}
 }
 
+// A kiosk order counts as a sale once it is paid ("Order Pending" until handed over, then
+// "Completed"), less what was voided after payment.
 $periodTotal = 0.0;
 foreach ($transactions as $transaction) {
-	if ($transaction['status'] === 'Completed') {
-		$periodTotal += (float)$transaction['amountDue'];
+	if (in_array($transaction['status'], ['Order Pending', 'Completed'], true)) {
+		$periodTotal += $transaction['amountDue'] - $transaction['voided'];
 	}
 }
 ?>
@@ -242,7 +270,12 @@ foreach ($transactions as $transaction) {
 									<div class="payment-ref">Ref: <?= e($transaction['reference']) ?></div>
 								<?php endif; ?>
 							</td>
-							<td class="cl-num cl-strong"><?= e(transactionMoney($transaction['amountDue'])) ?></td>
+							<td class="cl-num cl-strong">
+								<?= e(transactionMoney($transaction['amountDue'] - $transaction['voided'])) ?>
+								<?php if ($transaction['voided'] > 0): ?>
+									<div class="payment-ref"><?= e(transactionMoney($transaction['voided'])) ?> voided</div>
+								<?php endif; ?>
+							</td>
 							<td class="cl-num"><?= e(transactionMoney($transaction['tendered'])) ?></td>
 							<td class="cl-num"><?= e(transactionMoney($transaction['change'])) ?></td>
 							<td>
@@ -261,6 +294,7 @@ foreach ($transactions as $transaction) {
 											<tr>
 												<th scope="col">Product name</th>
 												<th scope="col" class="cl-num">Qty</th>
+												<th scope="col" class="cl-num">Voided</th>
 												<th scope="col" class="cl-num">Unit price</th>
 												<th scope="col" class="cl-num">Line total</th>
 											</tr>
@@ -270,6 +304,7 @@ foreach ($transactions as $transaction) {
 												<tr>
 													<td><?= e($item['name']) ?></td>
 													<td class="cl-num"><?= e($item['quantity']) ?></td>
+													<td class="cl-num"><?= $item['voided'] > 0 ? e($item['voided']) : '—' ?></td>
 													<td class="cl-num"><?= e(transactionMoney($item['unitPrice'])) ?></td>
 													<td class="cl-num"><?= e(transactionMoney($item['lineTotal'])) ?></td>
 												</tr>
@@ -286,7 +321,7 @@ foreach ($transactions as $transaction) {
 			<?php if ($loadError === '' && $transactions): ?>
 				<div class="table-footer">
 					<span>Showing <?= e(number_format(count($transactions))) ?> transactions</span>
-					<span>Completed total: <strong><?= e(transactionMoney($periodTotal)) ?></strong></span>
+					<span>Sales total (paid orders, less voids): <strong><?= e(transactionMoney($periodTotal)) ?></strong></span>
 				</div>
 			<?php endif; ?>
 		</div>

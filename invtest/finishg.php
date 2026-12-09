@@ -140,7 +140,7 @@ try {
 		<div>
 			<p class="cl-eyebrow">Inventory</p>
 			<h1 class="cl-title">Finished Goods</h1>
-			<p class="cl-subtitle">Finished goods in stock, soonest expiry first. Edit a batch or dispatch it to the POS.</p>
+			<p class="cl-subtitle">Finished goods in stock, soonest expiry first. Edit a batch or dispatch it to the POS or the kiosk.</p>
 		</div>
 	</header>
 	<?php if ($error !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
@@ -159,7 +159,7 @@ try {
 						<td class="cl-num">
 							<span class="qty-cell">
 								<?php if ((int)$finishedGood['pending-qty'] > 0): ?>
-									<span class="cl-tag cl-tag-warning" title="Sent to the POS, awaiting confirmation"><?php echo e($finishedGood['pending-qty']); ?> pending</span>
+									<span class="cl-tag cl-tag-warning" title="Dispatched, awaiting confirmation"><?php echo e($finishedGood['pending-qty']); ?> pending</span>
 								<?php endif; ?>
 								<?php echo e($finishedGood['available-qty']); ?>
 							</span>
@@ -216,7 +216,7 @@ try {
 		<input type="hidden" name="dispatch-Channel" id="dispatch-channel">
 		<div class="dispatch-options" id="dispatch-options">
 			<button class="cl-btn cl-btn-primary" id="choose-retail" type="button">For Retail</button>
-			<button class="cl-btn cl-btn-secondary" type="button" disabled title="Kiosk order dispatch is coming later.">For Kiosk Order</button>
+			<button class="cl-btn cl-btn-secondary" id="choose-kiosk" type="button">For Kiosk Order</button>
 			<button class="cl-btn cl-btn-ghost close-modal" type="button">Cancel</button>
 		</div>
 		<div class="dispatch-details" id="dispatch-details" hidden>
@@ -250,13 +250,17 @@ try {
 	const dispatchTitle = document.getElementById('dispatch-title');
 	const dispatchOptions = document.getElementById('dispatch-options');
 	const dispatchDetails = document.getElementById('dispatch-details');
-	document.getElementById('choose-retail').addEventListener('click', () => {
-		document.getElementById('dispatch-channel').value = 'POS-Retail';
+	// Both destinations only log a Pending dispatch: stock is deducted when it is received
+	// (POS-Retail in the POS, POS-Kiosk in the kiosk's Dispatch Receiving page).
+	function chooseDestination(channel, title) {
+		document.getElementById('dispatch-channel').value = channel;
 		dispatchOptions.hidden = true;
 		dispatchDetails.hidden = false;
-		dispatchTitle.textContent = 'Dispatch to PoS-Retail';
+		dispatchTitle.textContent = title;
 		document.getElementById('dispatch-quantity').focus();
-	});
+	}
+	document.getElementById('choose-retail').addEventListener('click', () => chooseDestination('POS-Retail', 'Dispatch to PoS-Retail'));
+	document.getElementById('choose-kiosk').addEventListener('click', () => chooseDestination('POS-Kiosk', 'Dispatch to PoS-Kiosk'));
 	document.getElementById('back-to-destinations').addEventListener('click', () => {
 		document.getElementById('dispatch-channel').value = '';
 		dispatchDetails.hidden = true;
