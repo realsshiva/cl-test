@@ -1696,3 +1696,63 @@ body::before {
         width: 20em;
     }
 }
+
+/* ---------- Standard cakes: the category side panel ---------- */
+/* The panel fits its categories (it scrolls when there are many) and never goes under the
+   My Orders bar (5.5rem). On the item page it stays at the top while the cakes scroll. */
+.cake-category-nav {
+    height: auto;
+    max-height: calc(100vh - 4rem - 5.5rem);
+    justify-content: flex-start;
+    overflow-y: auto;
+}
+
+.cake-category-nav__head {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    margin-bottom: 0.35rem;
+}
+
+.cake-category-nav__head .cake-category-nav__back {
+    flex: 0 0 auto;
+    margin-bottom: 0;
+}
+
+.cake-category-nav__title {
+    color: var(--k-ink);
+    font-family: "Baloo", "Inter", Arial, sans-serif;
+    font-size: 1.45rem;
+    line-height: 1.1;
+}
+
+.cake-category-nav__card {
+    flex: 0 0 auto;
+}
+
+.cake-switch-page {
+    align-items: start;
+    padding-bottom: calc(5.5rem + 2rem);
+}
+
+.cake-switch-page__nav {
+    position: sticky;
+    top: 2rem;
+    height: auto;
+}
+
+.cake-switch-page .cake-item-page {
+    min-height: 0;
+}
+
+@media (max-width: 680px) {
+    .cake-switch-page__nav {
+        position: static;
+        max-height: none;
+    }
+}
+
+/* The empty "CakeLab" side of the category screen fits between the page padding (2rem + 8rem). */
+.cake-category-stage {
+    min-height: calc(100vh - 10rem);
+}

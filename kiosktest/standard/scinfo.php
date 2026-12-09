@@ -109,7 +109,7 @@ if (!isset($_SESSION['kiosk_cart_csrf'])) {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CakeLab | <?= esc($itemName) ?></title>
-    <link rel="stylesheet" href="../assets/kiosk.css?v=6">
+    <link rel="stylesheet" href="../assets/kiosk.css?v=8">
     <?php require_once __DIR__ . '/../../assets/brand_head.php'; clBrandHead('kiosk'); ?>
 </head>
 <body>
