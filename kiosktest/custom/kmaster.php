@@ -282,8 +282,8 @@ $readyCount = count(array_filter($orders, static fn(array $order): bool => $orde
 
 				<?php if (!$selected['ready']): ?>
 					<div class="cl-alert cl-alert-warning ks-wait" role="status">
-						This order is waiting for stock. Ask the kitchen to dispatch the missing cakes "For Kiosk Order", then receive them in
-						<a href="<?= KIOSK_BASE ?>/kdispatchreceiver.php">Dispatch Receiving</a>.
+						<span><strong>Waiting for stock.</strong> Ask the kitchen to dispatch the missing cakes to the kiosk (they choose "For Kiosk Order"), then confirm them on the
+						<a href="<?= KIOSK_BASE ?>/kdispatchreceiver.php">Dispatch Receiving</a> page.</span>
 					</div>
 				<?php endif; ?>
 				<p class="cl-alert cl-alert-info" id="reprint-status" role="status" aria-live="polite" hidden></p>
