@@ -10,6 +10,11 @@ function e($value): string
 }
 
 $error = '';
+// A dispatch refused by dispatchlog.php comes back here with its reason.
+if (isset($_SESSION['invtest_dispatch_error'])) {
+	$error = (string)$_SESSION['invtest_dispatch_error'];
+	unset($_SESSION['invtest_dispatch_error']);
+}
 $message = $_GET['message'] ?? '';
 $canManageInventory = invtestCanManageInventory();
 
@@ -98,7 +103,15 @@ try {
 	$finishedGoods = $conn->query(
 		'SELECT fg.`fgm-Id`, b.`prodbatch-Name`, r.`rec-PhotoPath`, fg.`fgm-QtyStock`, fg.`fgm-ExpiryDate`, fg.`fgm-Status`,
 		        COALESCE(pd.`pending-qty`, 0) AS `pending-qty`,
-		        fg.`fgm-QtyStock` - COALESCE(pd.`pending-qty`, 0) AS `available-qty`
+		        fg.`fgm-QtyStock` - COALESCE(pd.`pending-qty`, 0) AS `available-qty`,
+		        -- Where it can be dispatched: the same matches dispatchlog.php checks before logging.
+		        (SELECT COUNT(*)
+		         FROM `m10.1-product_information` p
+		         JOIN `m10-product_category` c ON c.`ptc-Id` = p.`ptc-Id`
+		         WHERE c.`reccat-Id` = r.`reccat-Id` AND p.`pti-Name` = r.`rec-Name`
+		           AND p.`pti-Variant` <=> v.`recvar-Type`) AS `pos-matches`,
+		        (SELECT COUNT(*) FROM `m13.3-cakefamily_variant` WHERE `recvar-Id` = b.`recvar-Id`)
+		          + (SELECT COUNT(*) FROM `m13.6-custom_cake_variant` WHERE `recvar-Id` = b.`recvar-Id`) AS `kiosk-matches`
 		 FROM `m4-finishedgoods_master` fg
 		 JOIN `m33-production_log` pl ON pl.`prodlog-Id` = fg.`prodlog-Id`
 		 JOIN `m3-production_batch` b ON b.`prodbatch-Id` = pl.`prodbatch-Id`
@@ -132,7 +145,9 @@ try {
 		.actions { display: flex; flex-wrap: wrap; gap: 6px; }
 		.dialog-title { margin: 0 0 16px; }
 		.dispatch-options { display: grid; gap: 8px; }
-		.dispatch-options[hidden], .dispatch-details[hidden] { display: none; }
+		.dispatch-options[hidden], .dispatch-details[hidden], .dispatch-options [hidden] { display: none; }
+		.cl-thumb-text { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+		.sold-at { display: inline-flex; flex-wrap: wrap; gap: 4px; font-weight: 500; }
 	</style>
 </head>
 <body>
@@ -156,8 +171,19 @@ try {
 				<tr><td colspan="4" class="cl-empty"><strong>No finished goods</strong>No finished goods are currently in stock.</td></tr>
 			<?php else: ?>
 				<?php while ($finishedGood = $finishedGoods->fetch_assoc()): ?>
+					<?php
+					$soldAtPos = (int)$finishedGood['pos-matches'] > 0;
+					$soldAtKiosk = (int)$finishedGood['kiosk-matches'] > 0;
+					$soldAtTags = ($soldAtPos ? '<span class="cl-tag cl-tag-info">POS</span>' : '')
+						. ($soldAtKiosk ? '<span class="cl-tag cl-tag-accent">Kiosk</span>' : '')
+						. (!$soldAtPos && !$soldAtKiosk ? '<span class="cl-tag cl-tag-neutral">Not sold in the POS or kiosk</span>' : '');
+					$canDispatch = $canManageInventory && ($soldAtPos || $soldAtKiosk);
+					$dispatchBlockedTitle = !$canManageInventory
+						? 'Only owners and admins can dispatch finished goods.'
+						: 'Neither the POS nor the kiosk sells this product, so it cannot be dispatched.';
+					?>
 					<tr>
-						<td class="cl-strong"><?php echo invtestRecipeThumbName($finishedGood['rec-PhotoPath'] ?? null, (string)$finishedGood['prodbatch-Name']); ?></td>
+						<td class="cl-strong"><?php echo invtestRecipeThumbName($finishedGood['rec-PhotoPath'] ?? null, (string)$finishedGood['prodbatch-Name'], '<span class="sold-at" aria-label="Sold at">' . $soldAtTags . '</span>'); ?></td>
 						<td class="cl-num">
 							<span class="qty-cell">
 								<?php if ((int)$finishedGood['pending-qty'] > 0): ?>
@@ -176,10 +202,12 @@ try {
 									data-quantity="<?php echo e($finishedGood['fgm-QtyStock']); ?>"
 									data-expiry="<?php echo e($finishedGood['fgm-ExpiryDate']); ?>">Edit</button>
 								<button class="cl-btn cl-btn-secondary cl-btn-sm dispatch-button" type="button"
-									<?php echo $canManageInventory ? '' : 'disabled title="Only owners and admins can dispatch finished goods."'; ?>
+									<?php echo $canDispatch ? '' : 'disabled title="' . e($dispatchBlockedTitle) . '"'; ?>
 									data-id="<?php echo e($finishedGood['fgm-Id']); ?>"
 									data-product="<?php echo e($finishedGood['prodbatch-Name']); ?>"
-									data-quantity="<?php echo e($finishedGood['available-qty']); ?>"><?php echo clIcon('truck'); ?> Dispatch</button>
+									data-quantity="<?php echo e($finishedGood['available-qty']); ?>"
+									data-pos="<?php echo $soldAtPos ? '1' : '0'; ?>"
+									data-kiosk="<?php echo $soldAtKiosk ? '1' : '0'; ?>"><?php echo clIcon('truck'); ?> Dispatch</button>
 							</div>
 						</td>
 					</tr>
@@ -279,11 +307,16 @@ try {
 			quantityInput.max = availableQuantity;
 			quantityInput.value = '';
 			document.getElementById('dispatch-channel').value = '';
+			// Offer only the destinations that sell this product.
+			const retailButton = document.getElementById('choose-retail');
+			const kioskButton = document.getElementById('choose-kiosk');
+			retailButton.hidden = button.dataset.pos !== '1';
+			kioskButton.hidden = button.dataset.kiosk !== '1';
 			dispatchOptions.hidden = false;
 			dispatchDetails.hidden = true;
 			dispatchTitle.textContent = 'Choose dispatch destination';
 			dispatchModal.showModal();
-			document.getElementById('choose-retail').focus();
+			(retailButton.hidden ? kioskButton : retailButton).focus();
 		});
 	});
 	document.querySelectorAll('.close-modal').forEach((button) => {

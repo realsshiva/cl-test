@@ -112,13 +112,17 @@ function invtestRecipePhotoUrl(?string $path): string
 }
 
 // A name with the recipe's photo in front of it (a whisk when it has none), for production tables.
-function invtestRecipeThumbName(?string $photoPath, string $name): string
+// $belowHtml (already escaped HTML, such as tags) is shown under the name.
+function invtestRecipeThumbName(?string $photoPath, string $name, string $belowHtml = ''): string
 {
     $url = invtestRecipePhotoUrl($photoPath);
     $thumb = $url !== ''
         ? '<img class="cl-thumb" src="' . invtestEscape($url) . '" alt="" loading="lazy">'
         : '<span class="cl-thumb" aria-hidden="true">' . (function_exists('clIcon') ? clIcon('whisk') : '') . '</span>';
-    return '<span class="cl-with-thumb">' . $thumb . '<span>' . invtestEscape($name) . '</span></span>';
+    $text = $belowHtml === ''
+        ? '<span>' . invtestEscape($name) . '</span>'
+        : '<span class="cl-thumb-text"><span>' . invtestEscape($name) . '</span>' . $belowHtml . '</span>';
+    return '<span class="cl-with-thumb">' . $thumb . $text . '</span>';
 }
 
 function invtestEscape($value): string

@@ -174,7 +174,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 				$conn->commit();
 				$transactionStarted = false;
-				header('Location: dispatchlog.php?message=dispatch_logged');
+				// Stay on Finished Goods: the dispatch is made from there.
+				header('Location: finishg.php?message=dispatch_logged');
 				exit;
 			}
 
@@ -187,6 +188,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 			$error = 'The dispatch could not be recorded: ' . $exception->getMessage();
 		}
 	}
+
+	// A refused dispatch also goes back to Finished Goods, with the reason shown there.
+	$_SESSION['invtest_dispatch_error'] = $error;
+	header('Location: finishg.php');
+	exit;
 }
 
 $statusOptions = [

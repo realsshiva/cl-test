@@ -19,6 +19,21 @@ function toBaseQuantity(float $quantity, string $unit): float
     return $quantity;
 }
 
+function formatPeso(float $amount): string
+{
+    if ($amount > 0 && $amount < 1) {
+        // Very small unit prices (₱0.2194 per mL) keep up to 4 decimals, at least 2.
+        $text = rtrim(number_format($amount, 4), '0');
+        return '₱' . (strlen(substr(strrchr($text, '.'), 1)) < 2 ? number_format($amount, 2) : $text);
+    }
+    return '₱' . number_format($amount, 2);
+}
+
+function formatQuantity($quantity): string
+{
+    return rtrim(rtrim(number_format((float)$quantity, 2, '.', ','), '0'), '.');
+}
+
 function formatStock(float $baseQuantity, string $unitType): string
 {
     if ($unitType === 'g' || $unitType === 'kg') {
@@ -176,7 +191,7 @@ $summaryTotal = '0';
 
 if ($ingmasterId !== '' && $masterName !== '') {
     $today = new DateTimeImmutable('today');
-    $query = $conn->prepare('SELECT `ing-Id`,`ing-Brand`,`ing-UnitType`,`ing-StockQty`,`ing-Price`,`ing-ExpiryDate` FROM `m111-ingredient_item` WHERE `ingmaster-Id` = ? AND `ing-StockQty` > 0 AND `ing-ExpiryDate` > CURDATE() ORDER BY `ing-ExpiryDate` ASC');
+    $query = $conn->prepare('SELECT `ing-Id`,`ing-Brand`,`ing-UnitType`,`ing-OriginalQty`,`ing-StockQty`,`ing-Price`,`ing-ExpiryDate` FROM `m111-ingredient_item` WHERE `ingmaster-Id` = ? AND `ing-StockQty` > 0 AND `ing-ExpiryDate` > CURDATE() ORDER BY `ing-ExpiryDate` ASC');
     $query->bind_param('s', $ingmasterId);
     $query->execute();
     $result = $query->get_result();
@@ -197,12 +212,19 @@ if ($ingmasterId !== '' && $masterName !== '') {
             $totalBase += $baseQty;
         }
 
+        // ing-Price is the total paid for the whole batch (ing-OriginalQty), as the recipe costs use it.
+        $originalQty = (float)$row['ing-OriginalQty'];
+        $unitPrice = $originalQty > 0 ? (float)$row['ing-Price'] / $originalQty : null;
+
         $activeItems[] = [
             'id' => $row['ing-Id'],
             'brand' => $row['ing-Brand'],
             'unit' => $row['ing-UnitType'],
             'qty' => $row['ing-StockQty'],
+            'original' => $row['ing-OriginalQty'],
             'price' => $row['ing-Price'],
+            'unitPrice' => $unitPrice,
+            'valueLeft' => $unitPrice === null ? null : $unitPrice * (float)$row['ing-StockQty'],
             'expiry' => $row['ing-ExpiryDate'],
             'condition' => $condition,
         ];
@@ -244,6 +266,8 @@ $pageItems = array_slice($activeItems, ($currentPage - 1) * $rowsPerPage, $rowsP
         .summary .cl-kpi-value .cl-tag { font-size: .9rem; padding: 5px 12px; letter-spacing: 0; }
         .pagination { display: flex; justify-content: center; align-items: center; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--cl-border); color: var(--cl-muted); font-size: .9rem; }
         .dialog-title { margin: 0 0 16px; }
+        .batch-note { display: block; margin-top: 2px; color: var(--cl-muted); font-size: .8rem; font-weight: 400; }
+        #stockPriceHint { margin-top: 6px; }
         .available-value { min-height: 38px; padding: 8px 11px; border: 1px solid var(--cl-border); border-radius: 10px; background: var(--cl-surface-2); color: var(--cl-text-2); }
     </style>
 </head>
@@ -299,7 +323,8 @@ $pageItems = array_slice($activeItems, ($currentPage - 1) * $rowsPerPage, $rowsP
                             <tr>
                                 <th>Brand</th>
                                 <th class="cl-num">Qty</th>
-                                <th class="cl-num">Price</th>
+                                <th class="cl-num">Unit price</th>
+                                <th class="cl-num">Value left</th>
                                 <th>Expiry</th>
                                 <th>Condition</th>
                                 <th>Action</th>
@@ -307,13 +332,17 @@ $pageItems = array_slice($activeItems, ($currentPage - 1) * $rowsPerPage, $rowsP
                         </thead>
                         <tbody>
                             <?php if (count($activeItems) === 0): ?>
-                                <tr><td colspan="6" class="cl-empty"><strong>No active stock</strong>No active stock for this item.</td></tr>
+                                <tr><td colspan="7" class="cl-empty"><strong>No active stock</strong>No active stock for this item.</td></tr>
                             <?php else: ?>
                                 <?php foreach ($pageItems as $item): ?>
                                     <tr>
                                         <td class="cl-strong"><?php echo htmlspecialchars($item['brand'], ENT_QUOTES, 'UTF-8'); ?></td>
                                         <td class="cl-num"><?php echo htmlspecialchars($item['qty'] . ' ' . $item['unit'], ENT_QUOTES, 'UTF-8'); ?></td>
-                                        <td class="cl-num"><?php echo htmlspecialchars(number_format((float)$item['price'], 2), ENT_QUOTES, 'UTF-8'); ?></td>
+                                        <td class="cl-num"><?php echo $item['unitPrice'] === null ? '-' : htmlspecialchars(formatPeso($item['unitPrice']) . ' / ' . $item['unit'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                        <td class="cl-num">
+                                            <?php echo $item['valueLeft'] === null ? '-' : htmlspecialchars(formatPeso($item['valueLeft']), ENT_QUOTES, 'UTF-8'); ?>
+                                            <span class="batch-note"><?php echo htmlspecialchars('Bought ' . formatQuantity($item['original']) . ' ' . $item['unit'] . ' for ' . formatPeso((float)$item['price']), ENT_QUOTES, 'UTF-8'); ?></span>
+                                        </td>
                                         <td><?php echo htmlspecialchars($item['expiry'], ENT_QUOTES, 'UTF-8'); ?></td>
                                         <td>
                                             <span class="cl-tag <?php echo $item['condition'] === 'near-expiry' ? 'cl-tag-warning' : 'cl-tag-success'; ?>"><?php echo htmlspecialchars($item['condition'], ENT_QUOTES, 'UTF-8'); ?></span>
@@ -354,8 +383,12 @@ $pageItems = array_slice($activeItems, ($currentPage - 1) * $rowsPerPage, $rowsP
             <input type="hidden" name="action" value="stock_in">
             <div class="cl-field"><label for="stockBrand">Brand</label><input id="stockBrand" name="ing-Brand" type="text" required></div>
             <div class="cl-field"><label for="stockUnit">Unit type</label><select id="stockUnit" name="ing-UnitType" required><option value="g">g</option><option value="kg">kg</option><option value="mL">mL</option><option value="L">L</option><option value="pcs">pcs</option></select></div>
-            <div class="cl-field"><label for="stockQty">Quantity</label><input id="stockQty" name="ing-StockQty" type="number" step="0.01" required></div>
-            <div class="cl-field"><label for="stockPrice">Price</label><input id="stockPrice" name="ing-Price" type="number" step="0.01" required></div>
+            <div class="cl-field"><label for="stockQty">Quantity</label><input id="stockQty" name="ing-StockQty" type="number" min="0.01" step="0.01" required></div>
+            <div class="cl-field">
+                <label for="stockPrice">Total price paid (₱)</label>
+                <input id="stockPrice" name="ing-Price" type="number" min="0" step="0.01" required aria-describedby="stockPriceHint">
+                <p class="cl-hint" id="stockPriceHint" aria-live="polite">The whole amount on the receipt for this quantity, not the price per unit.</p>
+            </div>
             <div class="cl-field"><label for="stockExpiry">Expiry date</label><input id="stockExpiry" name="ing-ExpiryDate" type="date" required></div>
             <div class="cl-dialog-actions"><button type="button" class="cl-btn cl-btn-secondary" data-close="stockInModal">Cancel</button><button type="submit" class="cl-btn cl-btn-primary" <?= $canManageInventory ? '' : 'disabled' ?>>Add</button></div>
         </form>
@@ -458,6 +491,26 @@ $pageItems = array_slice($activeItems, ($currentPage - 1) * $rowsPerPage, $rowsP
         }
 
         openStockIn.addEventListener('click', () => stockInModal.showModal());
+
+        // Show what the total works out to per unit while it is typed in.
+        const stockQty = document.getElementById('stockQty');
+        const stockUnit = document.getElementById('stockUnit');
+        const stockPrice = document.getElementById('stockPrice');
+        const stockPriceHint = document.getElementById('stockPriceHint');
+        const priceHintDefault = stockPriceHint.textContent;
+        function updatePriceHint() {
+            const qty = parseFloat(stockQty.value);
+            const total = parseFloat(stockPrice.value);
+            if (!(qty > 0) || !(total >= 0) || stockPrice.value === '') {
+                stockPriceHint.textContent = priceHintDefault;
+                return;
+            }
+            const perUnit = total / qty;
+            const digits = perUnit > 0 && perUnit < 1 ? 4 : 2;
+            stockPriceHint.textContent = '= ₱' + perUnit.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: digits })
+                + ' per ' + stockUnit.value;
+        }
+        [stockQty, stockUnit, stockPrice].forEach(field => field.addEventListener('input', updatePriceHint));
         openStockOut.addEventListener('click', () => {
             stockOutModal.showModal();
             populateStockOutOptions();
