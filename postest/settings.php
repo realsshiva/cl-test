@@ -40,7 +40,7 @@ if (posIsManager()) {
             <div>
                 <p class="cl-eyebrow">Point of Sale</p>
                 <h1 class="cl-title">Settings</h1>
-                <p class="cl-subtitle">Products and accounts used at the counter.</p>
+                <p class="cl-subtitle"><?= posIsOwner() ? 'Products and accounts used at the counter.' : 'Products used at the counter.' ?></p>
             </div>
         </header>
         <div class="settings-cards cl-grid">
@@ -52,14 +52,16 @@ if (posIsManager()) {
                 </div>
                 <?= clIcon('arrow-right', 'cl-icon settings-card-arrow') ?>
             </a>
-            <a class="settings-card cl-card" href="/cl-test/postest/pos_account.php">
-                <span class="settings-card-icon"><?= clIcon('users') ?></span>
-                <div>
-                    <h2>Accounts</h2>
-                    <p>Manage POS accounts.</p>
-                </div>
-                <?= clIcon('arrow-right', 'cl-icon settings-card-arrow') ?>
-            </a>
+            <?php if (posIsOwner()): ?>
+                <a class="settings-card cl-card" href="/cl-test/postest/paccmgmt.php">
+                    <span class="settings-card-icon"><?= clIcon('users') ?></span>
+                    <div>
+                        <h2>Accounts</h2>
+                        <p>Manage retail cashier and manager accounts.</p>
+                    </div>
+                    <?= clIcon('arrow-right', 'cl-icon settings-card-arrow') ?>
+                </a>
+            <?php endif; ?>
         </div>
     </main>
 </body>

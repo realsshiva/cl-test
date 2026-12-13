@@ -372,6 +372,39 @@ $sharePercentages = [];
 foreach ($shareTotals as $channel => $amount) {
 	$sharePercentages[$channel] = $shareRevenueTotal > 0 ? ($amount / $shareRevenueTotal) * 100 : 0.0;
 }
+// Pie slices for the revenue share, drawn clockwise from 12 o'clock in a 200 x 200 viewBox.
+$pieCenter = 100;
+$pieRadius = 96;
+$piePoint = static fn(float $turn, float $radius): array => [
+	$pieCenter + $radius * sin(2 * M_PI * $turn),
+	$pieCenter - $radius * cos(2 * M_PI * $turn),
+];
+$pieSlices = [];
+$pieTurn = 0.0;
+foreach ($shareTotals as $channel => $amount) {
+	if ($shareRevenueTotal <= 0 || $amount <= 0) {
+		continue;
+	}
+	$fraction = $amount / $shareRevenueTotal;
+	$wholePie = $fraction > 0.9999;
+	[$startX, $startY] = $piePoint($pieTurn, $pieRadius);
+	[$endX, $endY] = $piePoint($pieTurn + $fraction, $pieRadius);
+	[$labelX, $labelY] = $wholePie ? [$pieCenter, $pieCenter] : $piePoint($pieTurn + $fraction / 2, $pieRadius * 0.58);
+	$pieSlices[] = [
+		'channel' => $channel,
+		'amount' => $amount,
+		'percent' => $sharePercentages[$channel],
+		'whole' => $wholePie,
+		// An arc cannot close on its own start point, so a 100% slice is drawn as a circle instead.
+		'path' => sprintf(
+			'M%1$d %1$d L%2$.2F %3$.2F A%4$d %4$d 0 %5$d 1 %6$.2F %7$.2F Z',
+			$pieCenter, $startX, $startY, $pieRadius, $fraction > 0.5 ? 1 : 0, $endX, $endY
+		),
+		'labelX' => $labelX,
+		'labelY' => $labelY,
+	];
+	$pieTurn += $fraction;
+}
 // Round the chart's top to a tidy value so the gridlines read well.
 $trendScale = 0.0;
 if ($trendMax > 0) {
@@ -439,11 +472,14 @@ $shareYearLabel = (string)$shareYear;
 		.legend-item { display: inline-flex; align-items: center; gap: 6px; }
 		.legend-swatch { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 3px; }
 
-		/* Revenue share: one tall segmented bar + the figures beside each name */
-		.share-bar { display: flex; gap: 2px; height: 28px; margin: 6px 0 18px; }
-		.share-part { display: flex; align-items: center; min-width: 0; padding-left: 8px; border-radius: 4px; color: #fff; font-size: .78rem; font-weight: 700; overflow: hidden; white-space: nowrap; }
-		.share-empty { flex: 1; border-radius: 4px; background: var(--cl-track); }
-		.share-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+		/* Revenue share: a pie + the figures beside each name */
+		.share-chart { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 18px 28px; margin-top: 6px; }
+		.share-pie { flex: 0 0 auto; width: 176px; height: 176px; }
+		.share-slice { stroke: var(--cl-surface); stroke-width: 2; stroke-linejoin: round; transition: opacity .15s ease; }
+		.share-pie:hover .share-slice:not(:hover) { opacity: .5; }
+		.share-pie-label { fill: #fff; font-size: 15px; font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+		.share-pie-empty { fill: var(--cl-track); }
+		.share-list { flex: 1 1 230px; display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 		.share-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; }
 		.share-list .cl-money { color: var(--cl-ink); font-weight: 600; }
 		.share-percent { min-width: 52px; color: var(--cl-muted); text-align: right; }
@@ -603,17 +639,26 @@ $shareYearLabel = (string)$shareYear;
 					</div>
 				</div>
 				<?php if ($loadError === ''): ?>
-					<div class="share-bar" role="img" aria-label="Revenue share for <?= e($sharePeriodLabel) ?>: <?= e(implode(', ', array_map(static fn($channel) => $channel . ' ' . number_format($sharePercentages[$channel], 1) . '%', array_keys($shareTotals)))) ?>">
-						<?php if ($shareRevenueTotal <= 0): ?>
-							<span class="share-empty"></span>
+					<div class="share-chart">
+					<svg class="share-pie" viewBox="0 0 200 200" role="img" aria-label="Revenue share for <?= e($sharePeriodLabel) ?>: <?= e(implode(', ', array_map(static fn($channel) => $channel . ' ' . number_format($sharePercentages[$channel], 1) . '%', array_keys($shareTotals)))) ?>">
+						<?php if (!$pieSlices): ?>
+							<circle class="share-pie-empty" cx="<?= $pieCenter ?>" cy="<?= $pieCenter ?>" r="<?= $pieRadius ?>"><title>No completed revenue in <?= e($sharePeriodLabel) ?></title></circle>
 						<?php else: ?>
-							<?php foreach ($shareTotals as $channel => $amount): ?>
-								<?php if ($amount > 0): ?>
-									<span class="share-part" style="flex: <?= e(number_format($sharePercentages[$channel], 3, '.', '')) ?> 1 0; background: <?= e($trendChannels[$channel]['color']) ?>;" title="<?= e($channel . ': ' . dashboardMoney($amount)) ?>"><?= $sharePercentages[$channel] >= 12 ? e(number_format($sharePercentages[$channel], 0)) . '%' : '' ?></span>
+							<?php foreach ($pieSlices as $slice): ?>
+								<?php $sliceTitle = $slice['channel'] . ': ' . dashboardMoney($slice['amount']) . ' (' . number_format($slice['percent'], 1) . '%)'; ?>
+								<?php if ($slice['whole']): ?>
+									<circle class="share-slice" cx="<?= $pieCenter ?>" cy="<?= $pieCenter ?>" r="<?= $pieRadius ?>" style="fill: <?= e($trendChannels[$slice['channel']]['color']) ?>;"><title><?= e($sliceTitle) ?></title></circle>
+								<?php else: ?>
+									<path class="share-slice" d="<?= e($slice['path']) ?>" style="fill: <?= e($trendChannels[$slice['channel']]['color']) ?>;"><title><?= e($sliceTitle) ?></title></path>
+								<?php endif; ?>
+							<?php endforeach; ?>
+							<?php foreach ($pieSlices as $slice): ?>
+								<?php if ($slice['percent'] >= 12): ?>
+									<text class="share-pie-label" x="<?= e(number_format($slice['labelX'], 2, '.', '')) ?>" y="<?= e(number_format($slice['labelY'], 2, '.', '')) ?>"><?= e(number_format($slice['percent'], 0)) ?>%</text>
 								<?php endif; ?>
 							<?php endforeach; ?>
 						<?php endif; ?>
-					</div>
+					</svg>
 					<ul class="share-list">
 						<?php foreach ($shareTotals as $channel => $amount): ?>
 							<li>
@@ -623,6 +668,7 @@ $shareYearLabel = (string)$shareYear;
 							</li>
 						<?php endforeach; ?>
 					</ul>
+					</div>
 				<?php endif; ?>
 				<form class="share-filters" method="get" action="dashboard.php" aria-label="Revenue share period">
 					<input type="hidden" name="kpi" value="<?= e($kpiPeriod) ?>">

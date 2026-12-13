@@ -102,6 +102,25 @@ function convertQuantityToBatchUnit(float $quantity, string $fromUnit, string $b
     return $quantity;
 }
 
+function unitsAreConvertible(string $fromUnit, string $toUnit): bool
+{
+    foreach ([['g', 'kg'], ['mL', 'L'], ['pcs']] as $family) {
+        if (in_array($fromUnit, $family, true) && in_array($toUnit, $family, true)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Reasons offered in the Edit stock dialog, by direction of the change.
+function editStockReasons(): array
+{
+    return [
+        'add' => ['Recount', 'Wrong entry', 'Returned to stock'],
+        'less' => ['Recount', 'Wrong entry', 'Spoiled/Damaged'],
+    ];
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
     invtestRequireStaff();
     if ($_POST['action'] === 'stock_in' && $ingmasterId !== '') {
@@ -150,9 +169,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         }
     }
 
+    // Edit stock: correct one stock entry up or down, with the reason kept in History.
+    if ($_POST['action'] === 'edit_stock' && $ingmasterId !== '' && !empty($_POST['ing-Id'])) {
+        $stockId = (int)$_POST['ing-Id'];
+        $direction = $_POST['editDirection'] ?? '';
+        $changeQty = floatval($_POST['editQty'] ?? 0);
+        $changeUnit = trim($_POST['editUnit'] ?? '');
+        $reason = trim($_POST['editReason'] ?? '');
+        $reasons = editStockReasons();
+
+        if ($changeQty > 0 && isset($reasons[$direction]) && in_array($reason, $reasons[$direction], true)) {
+            $stmt = $conn->prepare('SELECT `ing-StockQty`,`ing-UnitType` FROM `m111-ingredient_item` WHERE `ing-Id` = ? AND `ingmaster-Id` = ? LIMIT 1');
+            $stmt->bind_param('is', $stockId, $ingmasterId);
+            $stmt->execute();
+            $stmt->bind_result($currentQty, $batchUnit);
+            $found = $stmt->fetch();
+            $stmt->close();
+
+            if ($found && unitsAreConvertible($changeUnit, $batchUnit)) {
+                $currentQty = (float)$currentQty;
+                $change = round(convertQuantityToBatchUnit($changeQty, $changeUnit, $batchUnit), 2);
+                $updatedQty = $direction === 'add'
+                    ? round($currentQty + $change, 2)
+                    : max(0.0, round($currentQty - $change, 2));
+                $applied = round(abs($updatedQty - $currentQty), 2);
+
+                // ing-StockQty is decimal(10,2).
+                if ($applied > 0 && $updatedQty <= 99999999.99) {
+                    $update = $conn->prepare('UPDATE `m111-ingredient_item` SET `ing-StockQty` = ? WHERE `ing-Id` = ?');
+                    $update->bind_param('di', $updatedQty, $stockId);
+                    $update->execute();
+                    if ($update->affected_rows > 0) {
+                        $historyAction = sprintf(
+                            'Edit Stock Ingredients (%s%s %s, %s)',
+                            $direction === 'add' ? '+' : '-',
+                            formatQuantity($applied),
+                            $batchUnit,
+                            $reason
+                        );
+                        recordHistory($conn, $stockId, null, null, null, $historyAction, 'Raw Ingredients');
+                    }
+                    $update->close();
+                }
+            }
+        }
+    }
+
     $redirect = '/cl-test/invtest/master.php';
     if ($ingmasterId !== '') {
         $redirect .= '?ingmaster-Id=' . urlencode($ingmasterId);
+        $returnPage = filter_var($_GET['page'] ?? null, FILTER_VALIDATE_INT);
+        if ($returnPage !== false && $returnPage !== null && $returnPage > 1) {
+            $redirect .= '&page=' . $returnPage;
+        }
     }
     header('Location: ' . $redirect);
     exit;
@@ -269,6 +338,11 @@ $pageItems = array_slice($activeItems, ($currentPage - 1) * $rowsPerPage, $rowsP
         .batch-note { display: block; margin-top: 2px; color: var(--cl-muted); font-size: .8rem; font-weight: 400; }
         #stockPriceHint { margin-top: 6px; }
         .available-value { min-height: 38px; padding: 8px 11px; border: 1px solid var(--cl-border); border-radius: 10px; background: var(--cl-surface-2); color: var(--cl-text-2); }
+        .edit-direction { align-self: flex-start; }
+        .edit-amount { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 10px; }
+        .edit-amount .cl-field { margin-bottom: 6px; }
+        #editPreview { margin-bottom: 14px; min-height: 1.2em; }
+        #editPreview strong { color: var(--cl-ink); }
     </style>
 </head>
 <body>
@@ -415,6 +489,31 @@ $pageItems = array_slice($activeItems, ($currentPage - 1) * $rowsPerPage, $rowsP
         </form>
     </dialog>
 
+    <dialog id="editStockModal" class="cl-dialog" aria-labelledby="editStockTitle">
+        <h2 id="editStockTitle" class="dialog-title">Edit stock</h2>
+        <form method="post" action="/cl-test/invtest/master.php?ingmaster-Id=<?php echo urlencode($ingmasterId); ?>&amp;page=<?= $currentPage ?>">
+            <input type="hidden" name="action" value="edit_stock">
+            <input type="hidden" id="editStockId" name="ing-Id" value="">
+            <input type="hidden" id="editDirection" name="editDirection" value="add">
+            <div class="cl-field"><span class="cl-label">Stock entry</span><div id="editBatch" class="available-value"></div></div>
+            <div class="cl-field"><span class="cl-label">Current quantity</span><div id="editCurrent" class="available-value"></div></div>
+            <div class="cl-field">
+                <span class="cl-label" id="editDirectionLabel">Change</span>
+                <div class="cl-tabs edit-direction" role="group" aria-labelledby="editDirectionLabel">
+                    <button type="button" data-direction="add" aria-pressed="true">Add</button>
+                    <button type="button" data-direction="less" aria-pressed="false">Less</button>
+                </div>
+            </div>
+            <div class="edit-amount">
+                <div class="cl-field"><label for="editQty" id="editQtyLabel">Quantity to add</label><input id="editQty" name="editQty" type="number" min="0.01" step="0.01" required aria-describedby="editPreview"></div>
+                <div class="cl-field"><label for="editUnit">Unit</label><select id="editUnit" name="editUnit" required></select></div>
+            </div>
+            <p class="cl-hint" id="editPreview" aria-live="polite"></p>
+            <div class="cl-field"><label for="editReason">Reason</label><select id="editReason" name="editReason" required></select></div>
+            <div class="cl-dialog-actions"><button type="button" class="cl-btn cl-btn-secondary" data-close="editStockModal">Cancel</button><button type="submit" class="cl-btn cl-btn-primary" <?= $canManageInventory ? '' : 'disabled' ?>>Save</button></div>
+        </form>
+    </dialog>
+
     <script>
         const stockItems = <?php echo json_encode($activeItems, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
         const openStockIn = document.getElementById('openStockIn');
@@ -523,7 +622,8 @@ $pageItems = array_slice($activeItems, ($currentPage - 1) * $rowsPerPage, $rowsP
         });
         closeButtons.forEach(btn => btn.addEventListener('click', () => document.getElementById(btn.dataset.close).close()));
         // Clicking the backdrop (outside the dialog box) closes it, as the old overlay did.
-        [stockInModal, stockOutModal].forEach(dialog => dialog.addEventListener('click', (event) => {
+        const editStockModal = document.getElementById('editStockModal');
+        [stockInModal, stockOutModal, editStockModal].forEach(dialog => dialog.addEventListener('click', (event) => {
             const box = dialog.getBoundingClientRect();
             const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
             if (event.target === dialog && outside) dialog.close();
@@ -537,16 +637,100 @@ $pageItems = array_slice($activeItems, ($currentPage - 1) * $rowsPerPage, $rowsP
             filterBatchesByBrand(outBrand.value);
         });
 
+        // Edit stock: correct one stock entry up (Add) or down (Less), with a reason.
+        const editReasons = <?php echo json_encode(editStockReasons(), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
+        const unitFamilies = [['g', 'kg'], ['mL', 'L'], ['pcs']];
+        const unitFactor = { g: 1, kg: 1000, mL: 1, L: 1000, pcs: 1 };
+        const editStockId = document.getElementById('editStockId');
+        const editDirection = document.getElementById('editDirection');
+        const editDirectionButtons = editStockModal.querySelectorAll('[data-direction]');
+        const editBatch = document.getElementById('editBatch');
+        const editCurrent = document.getElementById('editCurrent');
+        const editQty = document.getElementById('editQty');
+        const editQtyLabel = document.getElementById('editQtyLabel');
+        const editUnit = document.getElementById('editUnit');
+        const editPreview = document.getElementById('editPreview');
+        const editReason = document.getElementById('editReason');
+        let editItem = null;
+
+        const formatQty = value => value.toLocaleString('en-PH', { maximumFractionDigits: 2 });
+
+        function fillSelect(select, values, placeholder) {
+            select.innerHTML = '';
+            if (placeholder) {
+                const first = document.createElement('option');
+                first.value = '';
+                first.textContent = placeholder;
+                select.appendChild(first);
+            }
+            values.forEach(value => {
+                const opt = document.createElement('option');
+                opt.value = value;
+                opt.textContent = value;
+                select.appendChild(opt);
+            });
+        }
+
+        function setEditDirection(direction) {
+            editDirection.value = direction;
+            editDirectionButtons.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.direction === direction)));
+            editQtyLabel.textContent = direction === 'add' ? 'Quantity to add' : 'Quantity to take off';
+            fillSelect(editReason, editReasons[direction], 'Select reason');
+            updateEditPreview();
+        }
+
+        function updateEditPreview() {
+            editQty.setCustomValidity('');
+            editPreview.textContent = '';
+            if (!editItem) return;
+
+            const typed = parseFloat(editQty.value);
+            if (!(typed > 0)) return;
+
+            const current = parseFloat(editItem.qty);
+            // The entry is kept in its own unit to 2 decimals, as the server stores it.
+            const change = Math.round(typed * unitFactor[editUnit.value] / unitFactor[editItem.unit] * 100) / 100;
+            if (!(change > 0)) {
+                const message = 'Too small to record for an entry kept in ' + editItem.unit + '.';
+                editQty.setCustomValidity(message);
+                editPreview.textContent = message;
+                return;
+            }
+
+            const adding = editDirection.value === 'add';
+            if (!adding && change > current) {
+                const message = 'Only ' + formatQty(current) + ' ' + editItem.unit + ' is left in this entry.';
+                editQty.setCustomValidity(message);
+                editPreview.textContent = message;
+                return;
+            }
+
+            const updated = Math.round((adding ? current + change : current - change) * 100) / 100;
+            const strong = document.createElement('strong');
+            strong.textContent = formatQty(updated) + ' ' + editItem.unit;
+            editPreview.append('New quantity: ', strong);
+            if (updated <= 0) {
+                editPreview.append(' — this entry will leave the stock list.');
+            }
+        }
+
+        editDirectionButtons.forEach(btn => btn.addEventListener('click', () => setEditDirection(btn.dataset.direction)));
+        [editQty, editUnit].forEach(field => field.addEventListener('input', updateEditPreview));
+
         document.querySelectorAll('.edit-row').forEach(button => {
             button.addEventListener('click', () => {
-                stockOutModal.showModal();
-                populateStockOutOptions();
-                outBrand.value = button.dataset.brand;
-                filterBatchesByBrand(button.dataset.brand);
-                outBatch.value = button.dataset.stockId;
-                updateStockOutDisplay();
-                outQty.value = '';
-                outDate.value = new Date().toISOString().split('T')[0];
+                editItem = stockItems.find(item => String(item.id) === String(button.dataset.stockId)) || null;
+                if (!editItem) return;
+
+                editStockId.value = editItem.id;
+                editBatch.textContent = editItem.brand + ' · expires ' + editItem.expiry;
+                editCurrent.textContent = formatQty(parseFloat(editItem.qty)) + ' ' + editItem.unit;
+                fillSelect(editUnit, unitFamilies.find(family => family.includes(editItem.unit)) || [editItem.unit]);
+                editUnit.value = editItem.unit;
+                editQty.value = '';
+                setEditDirection('add');
+                editStockModal.showModal();
+                editQty.focus();
             });
         });
     </script>

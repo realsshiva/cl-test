@@ -5,4 +5,6 @@ require_once __DIR__ . '/../invtest/auth.php';
 invtestRequireStaff();
 require_once __DIR__ . '/../invtest/db.php';
 define('CL_RECEIPT_ACCESS', true);
+$receiptBackUrl = 'tretail.php';
+$receiptBackLabel = 'Back to Transactions';
 require __DIR__ . '/../postest/receipt_body.php';

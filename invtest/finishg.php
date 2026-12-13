@@ -17,6 +17,9 @@ if (isset($_SESSION['invtest_dispatch_error'])) {
 }
 $message = $_GET['message'] ?? '';
 $canManageInventory = invtestCanManageInventory();
+// The per-row Edit button is hidden for now: editing a batch's quantity or expiry by hand
+// creates inconsistencies. The dialog and its handler below are kept; set this to true to show it again.
+$showEditButton = false;
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'update_finished_good') {
     invtestRequireStaff();
@@ -157,7 +160,7 @@ try {
 		<div>
 			<p class="cl-eyebrow">Inventory</p>
 			<h1 class="cl-title">Finished Goods</h1>
-			<p class="cl-subtitle">Finished goods in stock, soonest expiry first. Edit a batch or dispatch it to the POS or the kiosk.</p>
+			<p class="cl-subtitle">Finished goods in stock, soonest expiry first. <?php echo $showEditButton ? 'Edit a batch or dispatch it' : 'Dispatch a batch'; ?> to the POS or the kiosk.</p>
 		</div>
 	</header>
 	<?php if ($error !== ''): ?><div class="cl-alert cl-alert-danger" role="alert"><?php echo e($error); ?></div><?php endif; ?>
@@ -195,12 +198,14 @@ try {
 						<td><?php echo e($finishedGood['fgm-ExpiryDate']); ?></td>
 						<td>
 							<div class="actions">
+								<?php if ($showEditButton): ?>
 								<button class="cl-btn cl-btn-secondary cl-btn-sm edit-button" type="button"
 									<?php echo $canManageInventory ? '' : 'disabled title="Only owners and admins can edit finished goods."'; ?>
 									data-id="<?php echo e($finishedGood['fgm-Id']); ?>"
 									data-product="<?php echo e($finishedGood['prodbatch-Name']); ?>"
 									data-quantity="<?php echo e($finishedGood['fgm-QtyStock']); ?>"
 									data-expiry="<?php echo e($finishedGood['fgm-ExpiryDate']); ?>">Edit</button>
+								<?php endif; ?>
 								<button class="cl-btn cl-btn-secondary cl-btn-sm dispatch-button" type="button"
 									<?php echo $canDispatch ? '' : 'disabled title="' . e($dispatchBlockedTitle) . '"'; ?>
 									data-id="<?php echo e($finishedGood['fgm-Id']); ?>"

@@ -105,40 +105,47 @@ if (!$order) {
         body {
             padding: 1.5rem 1rem;
         }
+        /* The slip is laid out once at paper size (58 mm roll, 45 mm of print), so the
+           screen shows exactly what prints. On screen the card is only zoomed up. */
         .order-ticket {
-            width: min(100%, 19rem);
-            margin: 0 auto 0 0;
-            padding: 1.25rem;
+            width: fit-content;
+            margin: 0;
+            padding: 4mm;
             background: #fff;
             color: #171717;
             text-align: left;
+            zoom: 1.8;
+        }
+        .order-ticket__paper {
+            width: 45mm;
+            font-size: 10px;
+            line-height: 1.25;
         }
         .order-ticket h1 {
-            margin: 0 0 1rem;
-            font-size: 1.05rem;
+            margin: 0;
+            font-size: 11px;
+            line-height: 1.2;
         }
         .order-ticket__number {
-            margin: 0 0 1rem;
-            font-size: clamp(2.5rem, 14vw, 3.75rem);
+            margin: 1px 0 2px;
+            font-size: 34px;
             font-weight: 800;
             line-height: 1;
         }
-        .order-ticket__details {
-            display: grid;
-            gap: 0.5rem;
-            font-size: 0.82rem;
-        }
         .order-ticket__details p { margin: 0; }
-        .order-ticket__amount { font-weight: 700; }
-        .order-ticket__items { margin: 1rem 0; padding: .75rem 0; border-block: 1px dashed #9b918d; list-style: none; display: grid; gap: .45rem; font-size: .82rem; }
-        .order-ticket__items li { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
-        .order-ticket__items small { grid-column: 1 / -1; color: #665a54; }
-        .order-ticket__note { margin: .5rem 0 0; font-size: .78rem; color: #665a54; }
+        .order-ticket__amount { font-size: 11px; font-weight: 700; }
+        .order-ticket__items { margin: 3px 0; padding: 3px 0; border-block: 1px dashed #9b918d; list-style: none; display: grid; gap: 2px; }
+        .order-ticket__items li { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 0 4px; overflow-wrap: anywhere; }
+        .order-ticket__items small { grid-column: 1 / -1; font-size: 9px; color: #665a54; }
+        .order-ticket__note { font-size: 9px; color: #665a54; }
         .order-ticket__actions {
-            width: min(100%, 19rem);
+            width: min(100%, 22.6rem);
             display: grid;
             gap: 0.6rem;
             margin-top: 0.85rem;
+        }
+        @media screen and (max-width: 420px) {
+            .order-ticket { zoom: 1.35; }
         }
         .order-ticket__actions button,
         .order-ticket__actions a {
@@ -157,38 +164,43 @@ if (!$order) {
         }
         .order-ticket__actions a { background: #665a54; }
         @media print {
-            body { min-height: auto; padding: 0; }
-            .order-ticket { width: 72mm; padding: 0; border: 0; box-shadow: none; }
-            .order-ticket__actions { display: none; }
+            html, body { width: 58mm; min-height: 0; margin: 0; padding: 0; background: #fff; }
+            body::before, .order-ticket__actions { display: none; }
+            .order-ticket { padding: 1mm 0; border: 0; box-shadow: none; color: #000; zoom: 1; }
+            .order-ticket__items small, .order-ticket__note { color: #000; }
         }
     </style>
+    <!-- The page length is set to the ticket's own height by the script below; this is the fallback. -->
+    <style id="ticket-page">@page { size: 58mm 200mm; margin: 0; }</style>
 </head>
 <body>
     <main class="order-ticket">
-        <h1>CakeLab Order Ticket</h1>
-        <p class="order-ticket__number"><?= (int) $order['kcm-OrderTicketNo'] ?></p>
-        <div class="order-ticket__details">
-            <p><?= kioskTicketEscape(date('Y-m-d h:i A', strtotime((string) $order['kcm-OrderDate']))) ?></p>
-            <?php if (trim((string) ($order['kcm-ClientName'] ?? '')) !== ''): ?>
-                <p>Name: <strong><?= kioskTicketEscape((string) $order['kcm-ClientName']) ?></strong></p>
+        <div class="order-ticket__paper">
+            <h1>CakeLab Order Ticket</h1>
+            <p class="order-ticket__number"><?= (int) $order['kcm-OrderTicketNo'] ?></p>
+            <div class="order-ticket__details">
+                <p><?= kioskTicketEscape(date('Y-m-d h:i A', strtotime((string) $order['kcm-OrderDate']))) ?></p>
+                <?php if (trim((string) ($order['kcm-ClientName'] ?? '')) !== ''): ?>
+                    <p>Name: <strong><?= kioskTicketEscape((string) $order['kcm-ClientName']) ?></strong></p>
+                <?php endif; ?>
+            </div>
+            <?php if ($ticketItems !== []): ?>
+                <ul class="order-ticket__items">
+                    <?php foreach ($ticketItems as $ticketItem): ?>
+                        <li>
+                            <span><?= (int) $ticketItem['quantity'] ?> × <?= kioskTicketEscape($ticketItem['name']) ?></span>
+                            <span>₱<?= kioskTicketEscape(number_format($ticketItem['line_total'], 2)) ?></span>
+                            <?php if ($ticketItem['details'] !== ''): ?>
+                                <small><?= kioskTicketEscape($ticketItem['details']) ?></small>
+                            <?php endif; ?>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
             <?php endif; ?>
-        </div>
-        <?php if ($ticketItems !== []): ?>
-            <ul class="order-ticket__items">
-                <?php foreach ($ticketItems as $ticketItem): ?>
-                    <li>
-                        <span><?= (int) $ticketItem['quantity'] ?> × <?= kioskTicketEscape($ticketItem['name']) ?></span>
-                        <span>₱<?= kioskTicketEscape(number_format($ticketItem['line_total'], 2)) ?></span>
-                        <?php if ($ticketItem['details'] !== ''): ?>
-                            <small><?= kioskTicketEscape($ticketItem['details']) ?></small>
-                        <?php endif; ?>
-                    </li>
-                <?php endforeach; ?>
-            </ul>
-        <?php endif; ?>
-        <div class="order-ticket__details">
-            <p class="order-ticket__amount">Amount Due: ₱<?= kioskTicketEscape(number_format((float) $order['kcm-OrderAmountDue'], 2)) ?></p>
-            <p class="order-ticket__note">Please bring this ticket to the counter to pay.</p>
+            <div class="order-ticket__details">
+                <p class="order-ticket__amount">Amount Due: ₱<?= kioskTicketEscape(number_format((float) $order['kcm-OrderAmountDue'], 2)) ?></p>
+                <p class="order-ticket__note">Pay at the counter with this ticket.</p>
+            </div>
         </div>
     </main>
     <div class="order-ticket__actions">
@@ -196,7 +208,32 @@ if (!$order) {
         <a href="landing.php">Done</a>
     </div>
     <script>
-        window.addEventListener('load', () => window.print());
+        // Cut the paper where the ticket ends: the printed page is as long as the ticket, no longer.
+        const ticketCard = document.querySelector('.order-ticket');
+        const ticketPaper = document.querySelector('.order-ticket__paper');
+
+        function fitTicketPage() {
+            ticketCard.style.zoom = '1'; // measure at paper size, without the screen zoom
+            const heightPx = ticketPaper.getBoundingClientRect().height;
+            ticketCard.style.zoom = '';
+            if (heightPx <= 0) {
+                return; // already laid out for print; keep the length measured earlier
+            }
+            // 96 CSS px = 25.4 mm. Add the 1 mm top and bottom padding and 4 mm to spare.
+            // Never shorter than 60 mm: a page shorter than its 58 mm width counts as landscape
+            // and the printer would turn the ticket sideways.
+            const heightMm = Math.max(60, Math.ceil(heightPx * 25.4 / 96) + 6);
+            document.getElementById('ticket-page').textContent = '@page { size: 58mm ' + heightMm + 'mm; margin: 0; }';
+        }
+
+        window.addEventListener('beforeprint', fitTicketPage);
+        window.addEventListener('load', () => {
+            const fontsReady = document.fonts ? document.fonts.ready : Promise.resolve();
+            fontsReady.then(() => {
+                fitTicketPage();
+                window.print();
+            });
+        });
     </script>
     <script src="assets/idle.js?v=1"></script>
 </body>

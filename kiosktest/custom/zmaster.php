@@ -4,8 +4,11 @@
 //   Owner:   sees the report of any date, however many shifts are open or closed.
 //   Cashier: sees it once at least KIOSK_MIN_SHIFTS_FOR_Z shifts of the date are closed and none is open.
 // There is no X-report: an unfinished day is never shown to a cashier.
+// Records › Shifts opens it with ?date=YYYY-MM-DD&reprint=1: the print dialog opens at once
+// and the slip is marked as a reprint.
 require_once __DIR__ . '/../kiosk_auth.php';
 kioskRequireLogin();
+$reprint = ($_GET['reprint'] ?? '') === '1';
 
 $today = kioskBusinessDate();
 $dateInput = $_GET['date'] ?? $today;
@@ -39,6 +42,9 @@ $ready = $state ? $state['ready'] : false;
 $canView = $state !== null && ($isOwner || $ready);
 $canPrint = $canView && $shiftCount > 0;
 $slotCount = max(KIOSK_MIN_SHIFTS_FOR_Z, $shiftCount);
+// "at least 1 cashier shift is closed" / "at least 2 cashier shifts are closed", for the messages.
+$minShiftsPhrase = 'at least ' . KIOSK_MIN_SHIFTS_FOR_Z
+	. (KIOSK_MIN_SHIFTS_FOR_Z === 1 ? ' cashier shift is closed' : ' cashier shifts are closed');
 $hasOpenShift = $shiftCount > $closedCount;
 
 function zTime($value): string
@@ -78,31 +84,36 @@ function zFigure(string $label, string $value, string $class = ''): string
 			.z-shifts { grid-template-columns: 1fr; gap: 20px; }
 		}
 
-		/* Printed as a slip: one narrow column, no shell, no cards. */
-		@page { size: 80mm 297mm; margin: 0; }
+		/* Printed as a slip on 58 mm paper, like the receipts (posk/kreceipt.php): one narrow column
+		   that starts at the left edge of the paper, with the spare room kept on the right so the
+		   printer does not cut the amounts. No shell, no cards. */
+		@page { size: 58mm 297mm; margin: 0; }
 		@media print {
-			html, body { background: #fff !important; }
-			body { width: 80mm; margin: 0; padding: 0 !important; color: #000; font-size: 11px; line-height: 1.35; }
+			html, body { width: 58mm; margin: 0; padding: 0 !important; background: #fff !important; }
+			body { color: #000; font-size: 10px; line-height: 1.28; }
 			.cl-page-header, .cl-alert, .cl-dialog { display: none !important; }
-			.cl-main { width: 80mm; max-width: 80mm; margin: 0; padding: 4mm 5mm 6mm; }
+			.cl-main { width: 58mm; max-width: 58mm; margin: 0; padding: 1mm 5mm 1mm 0; zoom: .85; }
 			.z-print-head, .z-print-foot { display: block; text-align: center; }
-			.z-print-head h2 { margin: 0; font-size: 14px; }
+			.z-print-head h2 { margin: 0; font-size: 13px; }
 			.z-print-head p, .z-print-foot p { margin: 1px 0 0; }
-			.z-print-head .z-print-title { margin-top: 5px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+			.z-print-head .z-print-title { margin-top: 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 			.z-print-foot { margin-top: 2mm; padding-top: 2mm; border-top: 1px dashed #000; }
 			.z-report, .z-report .cl-grid { display: block; }
-			.z-report .cl-card { margin: 3mm 0 0; padding: 2mm 0 0; border: 0; border-top: 1px dashed #000; border-radius: 0; background: none; break-inside: avoid; }
+			.z-report .cl-card { margin: 2mm 0 0; padding: 2mm 0 0; border: 0; border-top: 1px dashed #000; border-radius: 0; background: none; box-shadow: none; }
 			.z-report .cl-card-header { display: block; margin: 0 0 1mm; padding: 0; border: 0; }
-			.z-report .cl-card-title { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #000; }
+			.z-report .cl-card-title { font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: #000; }
 			.z-shifts { display: block; }
+			.z-shift { break-inside: avoid; }
 			.z-shift + .z-shift { margin-top: 2mm; }
-			.z-shift h3 { margin: 0; font-size: 11px; }
-			.z-shift h3 .cl-tag { padding: 0; border: 0; background: none; color: #000; font-size: 11px; font-weight: 700; }
+			.z-shift h3 { margin: 0; font-size: 10px; }
+			.z-shift h3 .cl-tag { padding: 0; border: 0; background: none; color: #000; font-size: 10px; font-weight: 700; }
 			.z-shift h3 .cl-tag::before { display: none; }
-			.z-report .ks-figures div { padding: 1px 0; border: 0; }
-			.z-report .ks-figures dt, .z-report .ks-figures dd, .z-negative dd { color: #000; }
-			.z-total dd { font-size: 12px; }
-			.z-note, .z-empty { margin: 1mm 0 0; padding: 0; color: #000; font-size: 10px; }
+			.z-report .ks-figures { display: block; }
+			.z-report .ks-figures div { gap: 4px; padding: 1px 0; border: 0; }
+			.z-report .ks-figures dt { min-width: 0; color: #000; overflow-wrap: anywhere; }
+			.z-report .ks-figures dd, .z-negative dd { color: #000; overflow-wrap: anywhere; }
+			.z-total dd { font-size: 11px; }
+			.z-note, .z-empty { margin: 1mm 0 0; padding: 0; color: #000; font-size: 9px; }
 		}
 	</style>
 </head>
@@ -143,16 +154,16 @@ function zFigure(string $label, string $value, string $class = ''): string
 						<h2 class="cl-card-title" id="z-wait-heading">Z-report of <?= kioskEscape($dateLabel) ?> is not ready yet</h2>
 					</div>
 				</div>
-				<p class="cl-muted">The Z-report shows once at least <?= KIOSK_MIN_SHIFTS_FOR_Z ?> cashier shifts of the day are closed and no shift is still open (up to <?= KIOSK_MAX_SHIFTS ?> shifts a day). A shift closes when its cashier counts the cash and logs out.</p>
+				<p class="cl-muted">The Z-report shows once <?= $minShiftsPhrase ?> for the day and no shift is still open (up to <?= KIOSK_MAX_SHIFTS ?> shifts a day). A shift closes when its cashier counts the cash and logs out.</p>
 				<p class="z-wait-count"><?= (int)$closedCount ?> of <?= (int)$shiftCount ?> <small>opened shifts closed so far (at least <?= KIOSK_MIN_SHIFTS_FOR_Z ?> needed)</small></p>
 			</section>
 		<?php else: ?>
 			<?php if ($ready): ?>
-				<p class="cl-alert cl-alert-success" role="status">All <?= (int)$shiftCount ?> cashier shifts of <?= kioskEscape($dateLabel) ?> are closed. This Z-report is ready to print.</p>
+				<p class="cl-alert cl-alert-success" role="status"><?= $shiftCount === 1 ? 'The only cashier shift' : 'All ' . (int)$shiftCount . ' cashier shifts' ?> of <?= kioskEscape($dateLabel) ?> <?= $shiftCount === 1 ? 'is' : 'are' ?> closed. This Z-report is ready to print.</p>
 			<?php elseif ($shiftCount === 0): ?>
 				<p class="cl-alert cl-alert-info" role="status">No cashier shift was opened on <?= kioskEscape($dateLabel) ?>.</p>
 			<?php else: ?>
-				<p class="cl-alert cl-alert-warning" role="status"><?= (int)$closedCount ?> of <?= (int)$shiftCount ?> cashier shifts are closed. As the owner you can already see the figures; cashiers see this report once at least <?= KIOSK_MIN_SHIFTS_FOR_Z ?> shifts are closed and none is still open.</p>
+				<p class="cl-alert cl-alert-warning" role="status"><?= (int)$closedCount ?> of <?= (int)$shiftCount ?> cashier shifts are closed. As the owner you can already see the figures; cashiers see this report once <?= $minShiftsPhrase ?> and none is still open.</p>
 			<?php endif; ?>
 
 			<?php $summary = $state['summary']; $grandTotal = $state['grandTotal']; ?>
@@ -161,7 +172,8 @@ function zFigure(string $label, string $value, string $class = ''): string
 					<h2>The Dessert Shop by Grace</h2>
 					<p class="z-print-title">Kiosk Z-Report</p>
 					<p>Business date: <?= kioskEscape($dateLabel) ?></p>
-					<p>Printed: <?= kioskEscape(date('M j, Y g:i A')) ?></p>
+					<p><?= $reprint ? 'Reprinted' : 'Printed' ?>: <?= kioskEscape(date('M j, Y g:i A')) ?></p>
+					<?php if ($reprint): ?><p>*** Reprint ***</p><?php endif; ?>
 					<?php if (!$ready): ?><p><?= (int)$closedCount ?> of <?= (int)$shiftCount ?> shifts closed</p><?php endif; ?>
 				</div>
 
@@ -241,6 +253,10 @@ function zFigure(string $label, string $value, string $class = ''): string
 	<?php if ($canPrint): ?>
 	<script>
 		document.getElementById('z-print-button').addEventListener('click', () => window.print());
+		<?php if ($reprint): ?>
+		// Opened from Records › Shifts to reprint: go straight to the print dialog.
+		window.addEventListener('load', () => window.print());
+		<?php endif; ?>
 	</script>
 	<?php endif; ?>
 </body>

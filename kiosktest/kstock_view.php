@@ -150,13 +150,14 @@ $visibleProducts = $showAll
 	<main class="cl-main">
 		<header class="cl-page-header">
 			<div>
-				<p class="cl-eyebrow">Supply</p>
+				<p class="cl-eyebrow">Supply · Inventory</p>
 				<h1 class="cl-title"><?= kioskEscape($pageTitle) ?></h1>
 				<p class="cl-subtitle"><?= $isCustom
 					? 'Custom base cakes received from the kitchen, by size and foundation. They are used when a custom order is finished.'
 					: 'Standard cakes received from the kitchen, by size. They are used when an order is finished.' ?></p>
 			</div>
 			<div class="cl-page-actions">
+				<a class="cl-btn cl-btn-secondary" href="<?= KIOSK_BASE ?>/kinventory.php"><?= clIcon('arrow-left') ?>Inventory</a>
 				<a class="cl-btn cl-btn-secondary" href="<?= KIOSK_BASE ?>/kdispatchreceiver.php"><?= clIcon('truck') ?>Dispatch Receiving</a>
 			</div>
 		</header>

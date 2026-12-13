@@ -4,6 +4,7 @@
 //   Transactions  orders paid at the Counter                                (m14.3-kiosktransaction_master)
 //   Void Records  pre- and post-checkout voids, shown from custom/kvoid.php (m14.5-kioskvoid_master)
 //   Shifts        cashier shifts                                            (m17.2-shift_zmaster)
+//                 each row can reprint the Z-report of its business date (custom/zmaster.php)
 // Each table has a timeframe filter and shows 10 rows per page.
 require_once __DIR__ . '/../kiosk_auth.php';
 kioskRequireShift();
@@ -23,6 +24,7 @@ $totalRows = 0;
 $totalPages = 1;
 $rows = [];
 $summary = [];
+$zReady = [];   // Shifts view: business date => its Z-report is complete (enough shifts, all closed)
 $loadError = '';
 $timeframe = ['range' => 'today', 'date' => '', 'start' => '', 'end' => '', 'label' => 'Today', 'error' => ''];
 
@@ -143,6 +145,28 @@ if ($view !== 'void') {
 			foreach ($shiftIds as $shiftId) {
 				$rows[] = kioskShiftReport((int)$shiftId);
 			}
+
+			// Which of the listed business dates have a finished Z-report (the rule of kioskDailyZState()).
+			$dates = array_values(array_unique(array_map(
+				static fn(array $report): string => (string)$report['shift']['szm-BusinessDate'],
+				$rows
+			)));
+			if ($dates !== []) {
+				$readyQuery = $conn->prepare(
+					'SELECT `szm-BusinessDate` AS `businessDate`, COUNT(*) AS `total`,
+					        COALESCE(SUM(CASE WHEN `szm-Status` = \'Closed\' THEN 1 ELSE 0 END), 0) AS `closedCount`
+					 FROM `m17.2-shift_zmaster`
+					 WHERE `szm-BusinessDate` IN (' . implode(', ', array_fill(0, count($dates), '?')) . ')
+					 GROUP BY `szm-BusinessDate`'
+				);
+				$readyQuery->bind_param(str_repeat('s', count($dates)), ...$dates);
+				$readyQuery->execute();
+				foreach ($readyQuery->get_result()->fetch_all(MYSQLI_ASSOC) as $day) {
+					$zReady[(string)$day['businessDate']] = (int)$day['total'] >= KIOSK_MIN_SHIFTS_FOR_Z
+						&& (int)$day['closedCount'] === (int)$day['total'];
+				}
+				$readyQuery->close();
+			}
 		}
 	} catch (mysqli_sql_exception | RuntimeException $exception) {
 		error_log('Kiosk records could not be loaded: ' . $exception->getMessage());
@@ -173,7 +197,7 @@ $viewSubtitles = [
 	'stock' => 'Dispatches from the kitchen that were received into kiosk stock, or cancelled.',
 	'transactions' => 'Kiosk orders paid at the Counter, with any post-checkout voids deducted.',
 	'void' => '',
-	'shifts' => 'Cashier shifts with their opening cash, counted cash and net sales.',
+	'shifts' => 'Cashier shifts with their opening cash, counted cash and net sales. Reprint the Z-report of a past day from any of its shifts.',
 ];
 ?>
 <!DOCTYPE html>
@@ -364,14 +388,21 @@ $viewSubtitles = [
 									<th scope="col" class="cl-num">Variance</th>
 									<th scope="col" class="cl-num">Net sales</th>
 									<th scope="col">Status</th>
+									<th scope="col"><span class="cl-sr-only">Z-Report</span></th>
 								</tr>
 							</thead>
 							<tbody>
 							<?php if ($rows === []): ?>
-								<tr><td colspan="11" class="cl-empty"><strong>No shifts</strong>No cashier shift was opened in this timeframe.</td></tr>
+								<tr><td colspan="12" class="cl-empty"><strong>No shifts</strong>No cashier shift was opened in this timeframe.</td></tr>
 							<?php else: ?>
 								<?php foreach ($rows as $report): ?>
-									<?php $shift = $report['shift']; $isClosed = $report['isClosed']; ?>
+									<?php
+									$shift = $report['shift'];
+									$isClosed = $report['isClosed'];
+									$shiftDate = (string)$shift['szm-BusinessDate'];
+									// Same rule as the Z-Report page: the owner sees any day, a cashier only a finished one.
+									$canReprintZ = kioskIsOwner() || ($zReady[$shiftDate] ?? false);
+									?>
 									<tr>
 										<td class="cl-strong kiosk-nowrap"><?= kioskEscape(date('M j, Y', strtotime((string)$shift['szm-BusinessDate']))) ?></td>
 										<td class="kiosk-nowrap">Shift #<?= (int)$shift['shiftNumber'] ?></td>
@@ -384,6 +415,13 @@ $viewSubtitles = [
 										<td class="cl-num<?= $isClosed && $report['varianceCents'] < 0 ? ' records-negative' : '' ?>"><?= $isClosed ? kioskEscape(kioskMoneyCents($report['varianceCents'])) : '—' ?></td>
 										<td class="cl-num cl-strong"><?= kioskEscape(kioskMoneyCents($report['netSalesCents'])) ?></td>
 										<td><span class="cl-tag <?= $isClosed ? 'cl-tag-neutral' : 'cl-tag-success' ?>"><?= kioskEscape($shift['szm-Status']) ?></span></td>
+										<td class="kiosk-nowrap">
+											<?php if ($canReprintZ): ?>
+												<a class="cl-btn cl-btn-secondary cl-btn-sm" href="<?= KIOSK_BASE ?>/custom/zmaster.php?date=<?= kioskEscape($shiftDate) ?>&amp;reprint=1" target="_blank" rel="noopener" title="Print the Z-report of <?= kioskEscape(date('M j, Y', strtotime($shiftDate))) ?> again"><?= clIcon('print') ?>Reprint Z</a>
+											<?php else: ?>
+												<small class="cl-muted" title="The Z-report can be printed once every shift of this day is closed.">Day not closed</small>
+											<?php endif; ?>
+										</td>
 									</tr>
 								<?php endforeach; ?>
 							<?php endif; ?>

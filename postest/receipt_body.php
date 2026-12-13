@@ -6,10 +6,15 @@ if (!defined('CL_RECEIPT_ACCESS')) {
 	http_response_code(404);
 	exit;
 }
+require_once __DIR__ . '/receipt_back.php';
 function e($value): string
 {
 	return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
 }
+
+// Where the Back button goes; the including page may set these before requiring this file.
+$receiptBackUrl = $receiptBackUrl ?? 'counter.php';
+$receiptBackLabel = $receiptBackLabel ?? 'Back to Counter';
 
 $invoiceNoInput = $_GET['invoiceNo'] ?? '';
 $invoiceNo = is_string($invoiceNoInput) ? trim($invoiceNoInput) : '';
@@ -119,6 +124,7 @@ function receiptMoney($amount): string
 		.receipt-footer p { margin: 3px 0; }
 		.receipt-error { width: min(440px, 100%); margin: 60px auto; }
 		.receipt-error h1 { font-size: 1.4rem; }
+		.print-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 20px auto 0; }
 		@media screen and (min-width: 480px) {
 			.receipt { zoom: 1.35; }
 		}
@@ -135,7 +141,7 @@ function receiptMoney($amount): string
 				color: #000;
 				zoom: 0.85;
 			}
-			.receipt-logo { display: none; }
+			.receipt-logo, .print-actions { display: none; }
 		}
 	</style>
 </head>
@@ -144,6 +150,7 @@ function receiptMoney($amount): string
 		<main class="receipt-error cl-card">
 			<h1>Receipt unavailable</h1>
 			<p class="cl-alert cl-alert-danger"><?= e($loadError) ?></p>
+			<p><?= receiptBackButton($receiptBackUrl, $receiptBackLabel) ?></p>
 		</main>
 	<?php else: ?>
 		<main class="receipt">
@@ -205,7 +212,9 @@ function receiptMoney($amount): string
 				<p>THIS DOCUMENT IS NOT VALID FOR CLAIM OF INPUT TAX</p>
 			</footer>
 		</main>
+		<div class="print-actions"><?= receiptBackButton($receiptBackUrl, $receiptBackLabel) ?></div>
 	<?php endif; ?>
+	<?= receiptBackScript() ?>
 	<?php if ($loadError === '' && ($_GET['autoPrint'] ?? '') === '1'): ?>
 		<script>
 			window.addEventListener('load', function () {

@@ -239,7 +239,7 @@ try {
 	<main class="cl-main">
 		<header class="cl-page-header">
 			<div>
-				<p class="cl-eyebrow">Point of Sale</p>
+				<?= clCrumbs([['Settings', '/cl-test/postest/settings.php'], ['Accounts']]) ?>
 				<h1 class="cl-title">POS Account Management</h1>
 				<p class="cl-subtitle">The shared Owner account is managed in the other systems. This page manages POS cashiers and managers.</p>
 			</div>

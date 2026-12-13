@@ -23,26 +23,44 @@ if ($action === 'finish_logout') {
 	exit;
 }
 
-posRequireLogin();
+// The end-shift dialog posts with fetch (ajax=1) so a wrong manager password can be
+// corrected in place; it gets JSON back instead of a plain-text page.
+$wantsJson = ($_POST['ajax'] ?? '') === '1';
+
+function posLogoutFail(int $status, string $message): void
+{
+	global $wantsJson;
+	http_response_code($status);
+	if ($wantsJson) {
+		header('Content-Type: application/json; charset=utf-8');
+		echo json_encode(['message' => $message]);
+		exit;
+	}
+	exit(htmlspecialchars($message, ENT_QUOTES, 'UTF-8'));
+}
+
+posRequireLogin($wantsJson);
 $submittedToken = $_POST['csrf_token'] ?? '';
 if (!is_string($submittedToken)
 	|| !hash_equals($_SESSION['pos_csrf_token'] ?? '', $submittedToken)) {
-	http_response_code(400);
-	exit('This form expired. Reload and try again.');
+	posLogoutFail(400, 'This form expired. Reload and try again.');
 }
 
 if ($action === 'end_shift') {
 	if (!posIsCashier()) {
-		http_response_code(403);
-		exit('Only a Retail Cashier can close a cashier shift.');
+		posLogoutFail(403, 'Only a Retail Cashier can close a cashier shift.');
 	}
 	$countedCashCents = posMoneyInputToCents($_POST['cash_counted'] ?? null);
 	if ($countedCashCents === null) {
-		http_response_code(400);
-		exit('Enter a valid actual cash count before closing the shift.');
+		posLogoutFail(400, 'Enter a valid actual cash count before closing the shift.');
+	}
+	// A Retail Manager confirms the close in person. This is a check only: nothing about
+	// the manager is stored with the shift.
+	if (!posVerifyManagerCredentials($_POST['manager_username'] ?? null, $_POST['manager_password'] ?? null)) {
+		posLogoutFail(403, 'Valid active Retail Manager credentials are required to end a shift.');
 	}
 
-	$shiftId = posRequireActiveShift();
+	$shiftId = posRequireActiveShift($wantsJson);
 	$transactionStarted = false;
 	try {
 		$conn->begin_transaction();
@@ -90,8 +108,7 @@ if ($action === 'end_shift') {
 			$conn->rollback();
 		}
 		error_log('POS shift close failed: ' . $exception->getMessage());
-		http_response_code(500);
-		exit('The shift could not be closed. ' . htmlspecialchars($exception->getMessage(), ENT_QUOTES, 'UTF-8'));
+		posLogoutFail(500, 'The shift could not be closed. ' . $exception->getMessage());
 	}
 
 	$printToken = bin2hex(random_bytes(32));
@@ -113,10 +130,14 @@ if ($action === 'end_shift') {
 	$_SESSION['pos_print_token'] = $printToken;
 	$_SESSION['pos_print_by_name'] = $printedBy;
 	session_regenerate_id(true);
-	header(
-		'Location: /cl-test/postest/xreceipt.php?shiftId=' . $shiftId
-		. '&autoPrint=1&logout=1&token=' . rawurlencode($printToken)
-	);
+	$receiptUrl = '/cl-test/postest/xreceipt.php?shiftId=' . $shiftId
+		. '&autoPrint=1&logout=1&token=' . rawurlencode($printToken);
+	if ($wantsJson) {
+		header('Content-Type: application/json; charset=utf-8');
+		echo json_encode(['redirect' => $receiptUrl]);
+		exit;
+	}
+	header('Location: ' . $receiptUrl);
 	exit;
 }
 

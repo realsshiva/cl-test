@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/pos_shift_helpers.php';
+require_once __DIR__ . '/receipt_back.php';
 
 function e($value): string
 {
@@ -63,6 +64,9 @@ try {
 }
 
 $autoPrint = ($_GET['autoPrint'] ?? '') === '1' && $loadError === '';
+// The Back button: the sign-in page when this is the shift-close print, the X-Reports page otherwise.
+$backUrl = $logoutPrint ? 'plogin.php' : 'pxreport.php';
+$backLabel = $logoutPrint ? 'Back to sign in' : 'Back to X-Reports';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -88,6 +92,7 @@ $autoPrint = ($_GET['autoPrint'] ?? '') === '1' && $loadError === '';
 		.receipt-error { width: min(440px, 100%); margin: 60px auto; }
 		.receipt-error h1 { font-size: 1.4rem; }
 		.print-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 20px auto 0; }
+		.print-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 		.print-actions p { margin: 0; color: var(--cl-muted); }
 		@media screen and (min-width: 480px) {
 			.receipt { zoom: 1.35; }
@@ -102,7 +107,7 @@ $autoPrint = ($_GET['autoPrint'] ?? '') === '1' && $loadError === '';
 </head>
 <body>
 	<?php if ($loadError !== ''): ?>
-		<main class="receipt-error cl-card"><h1>X-Report unavailable</h1><p class="cl-alert cl-alert-danger"><?= e($loadError) ?></p></main>
+		<main class="receipt-error cl-card"><h1>X-Report unavailable</h1><p class="cl-alert cl-alert-danger"><?= e($loadError) ?></p><p><?= receiptBackButton($backUrl, $backLabel) ?></p></main>
 	<?php else:
 		$shift = $report['shift'];
 		$status = strtoupper((string)$shift['sxm-status']);
@@ -151,7 +156,14 @@ $autoPrint = ($_GET['autoPrint'] ?? '') === '1' && $loadError === '';
 			<p class="center">* Shift Report Only *</p>
 		</main>
 		<div class="print-actions">
-			<button class="cl-btn cl-btn-primary" type="button" onclick="window.print()"><?= clIcon('print') ?>Print X-Report</button>
+			<div class="print-buttons">
+				<?php if ($logoutPrint): ?>
+					<button class="cl-btn cl-btn-secondary" type="button" id="back-to-sign-in"><?= clIcon('arrow-left') ?><?= e($backLabel) ?></button>
+				<?php else: ?>
+					<?= receiptBackButton($backUrl, $backLabel) ?>
+				<?php endif; ?>
+				<button class="cl-btn cl-btn-primary" type="button" onclick="window.print()"><?= clIcon('print') ?>Print X-Report</button>
+			</div>
 			<p id="print-status" role="status"></p>
 		</div>
 		<script>
@@ -159,8 +171,10 @@ $autoPrint = ($_GET['autoPrint'] ?? '') === '1' && $loadError === '';
 				const logoutAfterPrint = <?= $logoutPrint ? 'true' : 'false' ?>;
 				const logoutToken = <?= json_encode($logoutPrint ? $tokenInput : '') ?>;
 				let finished = false;
-				window.addEventListener('afterprint', async function () {
-					if (finished || !logoutAfterPrint) return;
+				// Ends the shift-close print session and returns to the sign-in page.
+				// leaveAnyway: the Back button still leaves when the print session has already expired.
+				async function finishLogout(leaveAnyway) {
+					if (finished) return;
 					finished = true;
 					try {
 						const body = new URLSearchParams({action: 'finish_logout', token: logoutToken});
@@ -168,15 +182,28 @@ $autoPrint = ($_GET['autoPrint'] ?? '') === '1' && $loadError === '';
 						if (!response.ok) throw new Error('Logout could not be completed.');
 						window.location.replace('plogin.php');
 					} catch (error) {
+						if (leaveAnyway) {
+							window.location.replace('plogin.php');
+							return;
+						}
+						finished = false;
 						document.getElementById('print-status').textContent =
 							error instanceof Error ? error.message : 'Logout could not be completed.';
 					}
+				}
+				window.addEventListener('afterprint', function () {
+					if (logoutAfterPrint) finishLogout(false);
 				});
+				const backToSignIn = document.getElementById('back-to-sign-in');
+				if (backToSignIn) {
+					backToSignIn.addEventListener('click', function () { finishLogout(true); });
+				}
 				<?php if ($autoPrint): ?>
 				window.addEventListener('load', function () { window.print(); }, {once: true});
 				<?php endif; ?>
 			}());
 		</script>
 	<?php endif; ?>
+	<?= receiptBackScript() ?>
 </body>
 </html>

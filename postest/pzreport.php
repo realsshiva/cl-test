@@ -127,9 +127,9 @@ if ($error === '') {
 			<p class="cl-alert cl-alert-danger" role="alert"><?= e($error) ?></p>
 		<?php elseif ($state !== null): ?>
 			<?php if ($state['ready']): ?>
-				<p class="cl-alert cl-alert-success" role="status">All <?= count($state['shifts']) ?> shifts are closed. The Z-report is ready<?= $state['zReport'] ? ' for reprinting' : ' to generate' ?>.</p>
+				<p class="cl-alert cl-alert-success" role="status"><?= count($state['shifts']) === 1 ? 'The only shift of the day is closed' : 'All ' . count($state['shifts']) . ' shifts are closed' ?>. The Z-report is ready<?= $state['zReport'] ? ' for reprinting' : ' to generate' ?>.</p>
 			<?php else: ?>
-				<p class="cl-alert cl-alert-warning" role="status"><?= (int)$state['closedCount'] ?> of <?= count($state['shifts']) ?> cashier shifts closed. The Z-report becomes available once at least <?= POS_MIN_SHIFTS_FOR_Z ?> shifts are closed and no shift is still open (up to <?= POS_MAX_SHIFTS ?> shifts a day).</p>
+				<p class="cl-alert cl-alert-warning" role="status"><?= (int)$state['closedCount'] ?> of <?= count($state['shifts']) ?> cashier shifts closed. The Z-report becomes available once <?= posMinShiftsForZPhrase() ?> and no shift is still open (up to <?= POS_MAX_SHIFTS ?> shifts a day).</p>
 			<?php endif; ?>
 
 			<div class="report-sections">
@@ -196,6 +196,7 @@ if ($error === '') {
 				<form class="print-form" method="post" action="zreceipt.php">
 					<input type="hidden" name="action" value="print_daily_zreport">
 					<input type="hidden" name="source" value="records">
+					<?php if ($embedded): ?><input type="hidden" name="embedded" value="1"><?php endif; ?>
 					<input type="hidden" name="business_date" value="<?= e($selectedDate) ?>">
 					<input type="hidden" name="csrf_token" value="<?= e(posCsrfToken()) ?>">
 					<button class="cl-btn cl-btn-primary" type="submit" <?= $state['ready'] ? '' : 'disabled' ?>>

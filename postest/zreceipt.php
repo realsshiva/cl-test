@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/pos_zreport_helpers.php';
+require_once __DIR__ . '/receipt_back.php';
 
 function e($value): string
 {
@@ -35,6 +36,7 @@ if ($action !== 'print_daily_zreport'
 	exit('This Z-report request expired or is invalid. Reload the page and try again.');
 }
 
+$businessDate = null;
 try {
 	$businessDate = posValidateBusinessDate($businessDateInput);
 	$todayResult = $conn->query('SELECT CURDATE() AS `today`');
@@ -87,6 +89,22 @@ try {
 
 $zReport = $report['zReport'] ?? null;
 $summary = $report['summary'] ?? null;
+
+// The Back button returns to the page the report was requested from.
+if ($source === 'landing') {
+	$backUrl = 'plogin.php';
+	$backLabel = 'Back to sign in';
+} else {
+	$backQuery = [];
+	if ($businessDate !== null) {
+		$backQuery['date'] = $businessDate;
+	}
+	if (($_POST['embedded'] ?? '') === '1') {
+		$backQuery['embedded'] = '1';
+	}
+	$backUrl = 'pzreport.php' . ($backQuery ? '?' . http_build_query($backQuery) : '');
+	$backLabel = 'Back to Z-Report';
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -113,6 +131,7 @@ $summary = $report['summary'] ?? null;
 		.receipt-error { width: min(440px, 100%); margin: 60px auto; }
 		.receipt-error h1 { font-size: 1.4rem; }
 		.print-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 20px auto 0; }
+		.print-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 		.print-actions p { margin: 0; color: var(--cl-muted); }
 		@media screen and (min-width: 480px) {
 			.receipt { zoom: 1.35; }
@@ -130,6 +149,7 @@ $summary = $report['summary'] ?? null;
 		<main class="receipt-error cl-card">
 			<h1>Z-Report unavailable</h1>
 			<p class="cl-alert cl-alert-danger"><?= e($loadError) ?></p>
+			<p><?= receiptBackButton($backUrl, $backLabel) ?></p>
 		</main>
 	<?php else:
 		$businessDate = (string)$report['businessDate'];
@@ -183,7 +203,10 @@ $summary = $report['summary'] ?? null;
 			<p class="center total">*** END OF BUSINESS DAY ***</p>
 		</main>
 		<div class="print-actions">
-			<button class="cl-btn cl-btn-primary" type="button" onclick="window.print()"><?= clIcon('print') ?>Print Z-Report</button>
+			<div class="print-buttons">
+				<?= receiptBackButton($backUrl, $backLabel) ?>
+				<button class="cl-btn cl-btn-primary" type="button" onclick="window.print()"><?= clIcon('print') ?>Print Z-Report</button>
+			</div>
 			<p id="print-status" role="status"></p>
 		</div>
 		<?php if ($autoPrint): ?>
@@ -192,5 +215,6 @@ $summary = $report['summary'] ?? null;
 			</script>
 		<?php endif; ?>
 	<?php endif; ?>
+	<?= receiptBackScript() ?>
 </body>
 </html>

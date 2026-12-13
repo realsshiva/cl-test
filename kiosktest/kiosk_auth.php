@@ -5,7 +5,7 @@
 //
 // Two roles may sign in: the owner and the Bakeshop Cashier. A cashier works inside a shift
 // (m17.2-shift_zmaster): opening cash at sign-in, counted cash at log-out. There is no
-// X-report here; two closed shifts make the day's Z-report.
+// X-report here; the day's closed shifts (at least KIOSK_MIN_SHIFTS_FOR_Z) make its Z-report.
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
 	session_start();
@@ -19,7 +19,7 @@ const KIOSK_ROLE_CASHIER = 'Bakeshop Cashier';
 const KIOSK_CHANNEL = 'POS-Kiosk';      // m8-dispatch_log.dl-Channel of kiosk dispatches
 const KIOSK_SYSTEM_ID = 5;              // m18.2-branch_system: PoS-Kiosk
 const KIOSK_MAX_SHIFTS = 4;             // cashier shifts per business date
-const KIOSK_MIN_SHIFTS_FOR_Z = 2;       // closed shifts needed before the day's Z-report can be printed
+const KIOSK_MIN_SHIFTS_FOR_Z = 1;       // closed shifts needed before the day's Z-report can be printed
 const KIOSK_BASE = '/cl-test/kiosktest';
 
 function kioskEscape($value): string

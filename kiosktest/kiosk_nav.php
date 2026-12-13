@@ -7,7 +7,10 @@ kioskRequireLogin();
 
 // Highlight the menu entry of the page being viewed (sub-pages count as their parent entry).
 $kioskNavPage = basename((string)($_SERVER['PHP_SELF'] ?? ''));
-$kioskNavOwners = ['kvoid.php' => 'krecords.php', 'kreceipt.php' => 'krecords.php'];
+$kioskNavOwners = [
+	'kvoid.php' => 'krecords.php', 'kreceipt.php' => 'krecords.php',
+	'scstock.php' => 'kinventory.php', 'cproductstock.php' => 'kinventory.php',
+];
 $kioskNavActive = $kioskNavOwners[$kioskNavPage] ?? $kioskNavPage;
 $kioskNavShiftId = kioskOpenShiftId();
 
@@ -21,8 +24,8 @@ $kioskNavItems = [
 	['label' => 'Order Pending', 'href' => KIOSK_BASE . '/custom/kmaster.php', 'icon' => 'clipboard', 'active' => $kioskNavActive === 'kmaster.php'],
 	['label' => 'Supply', 'icon' => 'truck', 'children' => [
 		['label' => 'Dispatch Receiving', 'href' => KIOSK_BASE . '/kdispatchreceiver.php', 'active' => $kioskNavActive === 'kdispatchreceiver.php'],
-		['label' => 'Standard Cake Stock', 'href' => KIOSK_BASE . '/standard/scstock.php', 'active' => $kioskNavActive === 'scstock.php'],
-		['label' => 'Custom Cake Stock', 'href' => KIOSK_BASE . '/custom/cproductstock.php', 'active' => $kioskNavActive === 'cproductstock.php'],
+		// Standard and Custom Cake Stock are opened from the cards on the Inventory page.
+		['label' => 'Inventory', 'href' => KIOSK_BASE . '/kinventory.php', 'active' => $kioskNavActive === 'kinventory.php'],
 	]],
 	['label' => 'Records', 'href' => KIOSK_BASE . '/posk/krecords.php', 'icon' => 'receipt', 'active' => $kioskNavActive === 'krecords.php'],
 	['label' => 'Z-Report', 'href' => KIOSK_BASE . '/custom/zmaster.php', 'icon' => 'chart', 'active' => $kioskNavActive === 'zmaster.php'],

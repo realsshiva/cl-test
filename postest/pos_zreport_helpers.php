@@ -231,8 +231,8 @@ function posGetOrCreateDailyZReport(string $businessDate): array
 		$shiftQuery->close();
 
 		if (!posZShiftsReady(count($shiftRows), posCountClosedShifts($shiftRows))) {
-			throw new RuntimeException('The Z-report is available once at least ' . POS_MIN_SHIFTS_FOR_Z
-				. ' cashier shifts are closed and no shift of the day is still open.');
+			throw new RuntimeException('The Z-report is available once ' . posMinShiftsForZPhrase()
+				. ' and no shift of the day is still open.');
 		}
 
 		$existingQuery = $conn->prepare(

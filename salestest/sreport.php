@@ -16,6 +16,9 @@ function reportMoney($amount): string
 
 $today = new DateTimeImmutable('today');
 $loadError = '';
+// The Tax accountability subsection is hidden for now (tax figures are not recorded yet).
+// Set this to true to show it again.
+$showTaxAccountability = false;
 
 try {
 	$databaseDateResult = $conn->query('SELECT CURDATE() AS `today`');
@@ -382,7 +385,7 @@ if ($loadError === '') {
 				</div>
 				<div class="channel-panel" id="audit-retail" data-channel-panel="retail">
 					<section class="audit-subsection" aria-labelledby="retail-payment-heading">
-						<h3 id="retail-payment-heading">(A) Payment mode breakdown</h3>
+						<h3 id="retail-payment-heading"><?= $showTaxAccountability ? '(A) ' : '' ?>Payment mode breakdown</h3>
 						<?php if ($loadError !== ''): ?>
 							<p class="cl-alert cl-alert-danger" role="alert"><?= e($loadError) ?></p>
 						<?php else: ?>
@@ -406,14 +409,16 @@ if ($loadError === '') {
 							</div>
 						<?php endif; ?>
 					</section>
+					<?php if ($showTaxAccountability): ?>
 					<section class="audit-subsection" aria-labelledby="retail-tax-heading">
 						<h3 id="retail-tax-heading">(B) Tax accountability</h3>
 						<p class="audit-placeholder">Tax figures are not recorded yet.</p>
 					</section>
+					<?php endif; ?>
 				</div>
 				<div class="channel-panel" id="audit-kiosk" data-channel-panel="kiosk" hidden>
 					<section class="audit-subsection" aria-labelledby="kiosk-payment-heading">
-						<h3 id="kiosk-payment-heading">(A) Payment mode breakdown</h3>
+						<h3 id="kiosk-payment-heading"><?= $showTaxAccountability ? '(A) ' : '' ?>Payment mode breakdown</h3>
 						<?php if ($loadError !== ''): ?>
 							<p class="cl-alert cl-alert-danger" role="alert"><?= e($loadError) ?></p>
 						<?php else: ?>
@@ -437,10 +442,12 @@ if ($loadError === '') {
 							</div>
 						<?php endif; ?>
 					</section>
+					<?php if ($showTaxAccountability): ?>
 					<section class="audit-subsection" aria-labelledby="kiosk-tax-heading">
 						<h3 id="kiosk-tax-heading">(B) Tax accountability</h3>
 						<p class="audit-placeholder">Tax figures are not recorded yet.</p>
 					</section>
+					<?php endif; ?>
 				</div>
 			</section>
 
